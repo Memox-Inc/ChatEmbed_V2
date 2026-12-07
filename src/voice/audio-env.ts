@@ -84,13 +84,23 @@ export const RESUME_TIMEOUT_MS = 3000;
  * 'requesting-mic'; it rejects with VoiceNotSupportedError instead.
  */
 export function resumeWithin(ctx: AudioContext, ms: number = RESUME_TIMEOUT_MS): Promise<void> {
-  const resumed = resumeNow(ctx);
-  if ((ctx.state as string) === 'running') return resumed;
+  if ((ctx.state as string) === 'running') return Promise.resolve();
+  let resumed: Promise<unknown>;
+  try {
+    resumed = ctx.resume();
+  } catch {
+    resumed = Promise.resolve(); // judged by the state check below
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(notSupported('The audio context did not start.')), ms);
   });
-  return Promise.race([resumed, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([resumed.catch(() => undefined), timeout])
+    .then(() => {
+      // A rejected resume() or a context that is still not running is a failure, not a pass.
+      if ((ctx.state as string) !== 'running') throw notSupported('The audio context did not start.');
+    })
+    .finally(() => clearTimeout(timer));
 }
 
 export type AudioSide = 'in' | 'out';
@@ -119,8 +129,17 @@ export interface SharedContext {
 export function createSharedContext(
   env: AudioEnv,
   sides: AudioSide[] = ['in', 'out'],
+  /**
+   * A context created and resumed inside the tap by the caller. It is adopted
+   * instead of making a new one, and is NOT closed on release: its owner
+   * closes it. (A rebuild at the default rate closes it and the replacement is
+   * ours.)
+   */
+  provided?: AudioContext,
 ): SharedContext {
   let ctx: AudioContext | null = null;
+  let pending: AudioContext | null = provided ?? null;
+  let ownsCtx = !provided;
   let closed = false;
   const holders = new Set<AudioSide>(sides);
 
@@ -145,20 +164,28 @@ export function createSharedContext(
   return {
     acquire() {
       if (closed) throw notSupported('The call audio is closed.');
-      return ctx ?? adopt(make(true));
+      if (ctx) return ctx;
+      if (pending) {
+        const p = pending;
+        pending = null;
+        return adopt(p);
+      }
+      return adopt(make(true));
     },
     current: () => ctx,
     rebuildAtDefaultRate() {
       if (closed) throw notSupported('The call audio is closed.');
       if (ctx) closeContext(ctx);
       ctx = null;
+      ownsCtx = true;
       return adopt(make(false));
     },
     release(side) {
       holders.delete(side);
       if (holders.size > 0 || closed) return;
       closed = true;
-      if (ctx) closeContext(ctx);
+      if (ctx && ownsCtx) closeContext(ctx);
+      else if (ctx) ctx.onstatechange = null; // the owner closes it
       ctx = null;
     },
   };

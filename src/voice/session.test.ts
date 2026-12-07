@@ -64,12 +64,16 @@ function setup(opts: { micError?: unknown; blockedInApp?: boolean; holdMic?: boo
     micBlockedInAppBrowser: () => !!opts.blockedInApp,
   };
   const states: Array<[CallState, CallEndReason | undefined]> = [];
+  const codes: Array<number | undefined> = [];
   const lines: Array<{ speaker: string; text: string }> = [];
   const ticks: number[] = [];
   const session = createCallSession({
     init: INIT,
     deps,
-    onState: (s, r) => states.push([s, r]),
+    onState: (s, r, c) => {
+      states.push([s, r]);
+      codes.push(c);
+    },
     onTranscript: (l) => lines.push(l),
     onTick: (n) => ticks.push(n),
   });
@@ -80,6 +84,7 @@ function setup(opts: { micError?: unknown; blockedInApp?: boolean; holdMic?: boo
     audioOut,
     sockets,
     states,
+    codes,
     lines,
     ticks,
     frame: (pcm: ArrayBuffer) => onFrame!(pcm),
@@ -221,6 +226,24 @@ describe('createCallSession', () => {
     await t.session.start();
     t.sockets[0].serverClose(4404);
     expect(last(t.states)).toEqual(['error', 'unavailable']);
+  });
+
+  it('reports the raw close code for server closes, and no code otherwise', async () => {
+    for (const code of [4404, 4402, 4403, 4429, 4500]) {
+      const t = setup();
+      await t.session.start();
+      t.sockets[0].serverClose(code);
+      expect(last(t.codes)).toBe(code);
+    }
+    const t = setup();
+    await live(t);
+    t.session.end();
+    expect(last(t.codes)).toBeUndefined();
+    const e = setup();
+    await e.session.start();
+    e.sockets[0].onerror?.({} as Event);
+    expect(last(e.states)).toEqual(['error', 'unavailable']);
+    expect(last(e.codes)).toBeUndefined();
   });
 
   it('socket closes 4002 while live → ended/time-limit', async () => {

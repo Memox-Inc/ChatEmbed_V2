@@ -38,7 +38,8 @@ export type TranscriptSpeaker = 'agent' | 'visitor' | 'system';
 export interface CreateCallSessionOptions {
   init: VoiceInit;
   deps: SessionDeps;
-  onState(s: CallState, reason?: CallEndReason): void;
+  /** `code` is the raw WebSocket close code, set only when the server closed the socket. */
+  onState(s: CallState, reason?: CallEndReason, code?: number): void;
   /**
    * One transcript chunk as the server sent it. The server streams partial
    * chunks; joining a speaker's run (the hook merges same-speaker chunks less
@@ -51,9 +52,12 @@ export interface CreateCallSessionOptions {
 const WS_OPEN = 1; // WebSocket.OPEN, without relying on the global.
 const DEFAULT_PLAYBACK_RATE = 24000; // hook line 729
 
-/** Real browser deps. Audio in/out are single-use: call this fresh for every call. */
-export function defaultSessionDeps(): SessionDeps {
-  const { audioIn, audioOut } = createAudioIO();
+/**
+ * Real browser deps. Audio in/out are single-use: call this fresh for every call.
+ * `audioContext` is the context the chat bundle created and resumed inside the tap.
+ */
+export function defaultSessionDeps(audioContext?: AudioContext): SessionDeps {
+  const { audioIn, audioOut } = createAudioIO(undefined, audioContext);
   return {
     createSocket: (url) => new WebSocket(url),
     audioIn,
@@ -79,10 +83,10 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
 
   const terminal = () => state === 'ended' || state === 'error';
 
-  function setState(s: CallState, reason?: CallEndReason): void {
+  function setState(s: CallState, reason?: CallEndReason, code?: number): void {
     state = s;
     try {
-      o.onState(s, reason);
+      o.onState(s, reason, code);
     } catch {
       /* a UI bug must not break teardown */
     }
@@ -97,7 +101,7 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
   }
 
   /** Tear everything down once. Audio in is stopped on every call regardless. */
-  function finish(s: 'ended' | 'error', reason: CallEndReason): void {
+  function finish(s: 'ended' | 'error', reason: CallEndReason, code?: number): void {
     safe(() => deps.audioIn.stop());
     if (terminal()) return;
     if (tickTimer) clearInterval(tickTimer);
@@ -117,7 +121,7 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
       safe(() => ws.close());
     }
     safe(() => deps.audioOut.stop());
-    setState(s, reason);
+    setState(s, reason, code);
   }
 
   function tick(startedAt: number): void {
@@ -191,7 +195,7 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
       if (socket !== ws) return;
       const reason = mapCloseCode(ev.code);
       // 4002 = the call reached its time limit: a normal end (hook line 700).
-      finish(reason === 'time-limit' ? 'ended' : 'error', reason);
+      finish(reason === 'time-limit' ? 'ended' : 'error', reason, ev.code);
     };
     ws.onmessage = onMessage;
   }
@@ -222,8 +226,9 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
 
     setState('requesting-mic');
     // Everything up to audioIn.start's first internal await runs synchronously
-    // inside the visitor's tap: the call's one AudioContext is created and
-    // resumed before the gesture can be lost.
+    // inside this task. The AudioContext itself was created and resumed in the
+    // visitor's tap by the chat bundle and handed in (see defaultSessionDeps);
+    // here it is adopted, not created.
     let mic: Promise<void>;
     try {
       mic = deps.audioIn.start(onFrame, onLost);

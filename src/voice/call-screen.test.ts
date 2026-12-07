@@ -160,6 +160,37 @@ describe('events', () => {
   });
 });
 
+describe('cancel, code and teardown', () => {
+  it('ending before live is a cancellation, not voice_call_ended', () => {
+    const { screen, o } = make();
+    screen.setState('requesting-mic');
+    t += 300;
+    screen.setState('ended', 'visitor');
+    expect(o.onEvent).toHaveBeenCalledWith('voice_call_failed', { reason: 'cancelled', ms: 300 });
+    expect(o.onEvent.mock.calls.map((c) => c[0])).not.toContain('voice_call_ended');
+  });
+
+  it('includes the raw close code in voice_call_failed when given', () => {
+    const { screen, o } = make();
+    screen.setState('connecting');
+    screen.setState('error', 'unavailable', 4404);
+    expect(o.onEvent).toHaveBeenCalledWith('voice_call_failed', { reason: 'unavailable', ms: 0, code: 4404 });
+  });
+
+  it('does not focus or render once destroyed, but still reports the event', () => {
+    const { screen, o } = make();
+    screen.setState('live');
+    screen.destroy();
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    outside.focus();
+    t += 5000;
+    screen.setState('ended', 'visitor');
+    expect(document.activeElement).toBe(outside);
+    expect(o.onEvent).toHaveBeenCalledWith('voice_call_ended', { seconds: 5, reason: 'visitor' });
+  });
+});
+
 describe('formatClock', () => {
   it('formats m:ss', () => {
     expect(formatClock(0)).toBe('0:00');

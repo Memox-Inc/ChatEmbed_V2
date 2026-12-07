@@ -40,6 +40,12 @@ export type VoiceEventName = 'voice_call_started' | 'voice_call_ended' | 'voice_
 
 export interface StartCallOptions {
   container: HTMLElement;
+  /**
+   * The AudioContext the call uses, created and resumed by the chat bundle
+   * synchronously inside the visitor's tap (the only place a gesture is
+   * guaranteed). The chat bundle owns it and closes it.
+   */
+  audioContext?: AudioContext;
   init: VoiceInit;
   businessName: string;
   onClose(): void;

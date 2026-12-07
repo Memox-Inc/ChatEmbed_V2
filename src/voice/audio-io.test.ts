@@ -158,3 +158,21 @@ describe('createAudioIO: one shared context per call', () => {
     expect(env.getUserMedia).not.toHaveBeenCalled();
   });
 });
+
+describe('createAudioIO: a context provided by the tap', () => {
+  it('adopts exactly that context, creates no other, resumes it and does not close it on release', async () => {
+    const env = fakeEnv();
+    const ctx = new FakeContext({ sampleRate: 16000 });
+    const io = createAudioIO(env, ctx as unknown as AudioContext);
+    const p = io.audioIn.start(() => undefined, () => undefined);
+    expect(ctx.resume).toHaveBeenCalled();
+    await p;
+    io.audioOut.play(pcm(160), 24000);
+    expect(env.createContext).not.toHaveBeenCalled();
+    expect(ctx.sources.length).toBe(1);
+    io.audioIn.stop();
+    io.audioOut.stop();
+    expect(ctx.close).not.toHaveBeenCalled(); // the owner (the chat bundle) closes it
+  });
+});
+

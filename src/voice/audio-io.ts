@@ -7,7 +7,10 @@ import { type AudioEnv, createSharedContext, defaultAudioEnv } from './audio-env
 import { createAudioIn } from './audio-in';
 import { createAudioOut } from './audio-out';
 
-export function createAudioIO(env: AudioEnv = defaultAudioEnv()): { audioIn: AudioIn; audioOut: AudioOut } {
-  const shared = createSharedContext(env, ['in', 'out']);
+export function createAudioIO(
+  env: AudioEnv = defaultAudioEnv(),
+  audioContext?: AudioContext,
+): { audioIn: AudioIn; audioOut: AudioOut } {
+  const shared = createSharedContext(env, ['in', 'out'], audioContext);
   return { audioIn: createAudioIn(env, shared), audioOut: createAudioOut(env, shared) };
 }

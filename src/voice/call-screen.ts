@@ -22,7 +22,7 @@ export interface CallScreenOptions {
 
 export interface CallScreen {
   readonly element: HTMLElement;
-  setState(s: CallState, reason?: CallEndReason): void;
+  setState(s: CallState, reason?: CallEndReason, code?: number): void;
   addTranscript(line: { speaker: TranscriptSpeaker; text: string }): void;
   setSecondsLeft(secondsLeft: number): void;
   focusHeading(): void;
@@ -68,6 +68,7 @@ export function createCallScreen(o: CallScreenOptions): CallScreen {
   let timerEl: HTMLElement | null = null;
   let heading: HTMLElement | null = null;
   const lines: Line[] = [];
+  let destroyed = false;
 
   function button(label: string, onClick: () => void, variant?: 'primary' | 'end'): HTMLButtonElement {
     const b = el('button', 'mcxv-btn' + (variant ? ` mcxv-btn--${variant}` : ''), label);
@@ -154,7 +155,7 @@ export function createCallScreen(o: CallScreenOptions): CallScreen {
 
   return {
     element: root,
-    setState(s, reason) {
+    setState(s, reason, code) {
       const prev = state;
       state = s;
       if (s === 'live') {
@@ -165,14 +166,22 @@ export function createCallScreen(o: CallScreenOptions): CallScreen {
           o.onEvent('voice_call_started', {});
         }
       }
-      render(reason);
-      this.focusHeading();
+      // Once destroyed the DOM is gone: no render, no focus. Events still flow.
+      if (!destroyed) {
+        render(reason);
+        this.focusHeading();
+      }
       if (prev === s) return;
       const r = reason ?? 'visitor';
-      if (s === 'ended') {
+      if (s === 'ended' && liveAt === null) {
+        // Closed before the call ever went live: a cancellation, not a call.
+        o.onEvent('voice_call_failed', { reason: 'cancelled', ms: now() - createdAt });
+      } else if (s === 'ended') {
         o.onEvent('voice_call_ended', { seconds: liveSeconds(), reason: r });
       } else if (s === 'error') {
-        o.onEvent('voice_call_failed', { reason: r, ms: now() - createdAt });
+        const props: Record<string, unknown> = { reason: r, ms: now() - createdAt };
+        if (code !== undefined) props.code = code;
+        o.onEvent('voice_call_failed', props);
       }
     },
     addTranscript(line) {
@@ -199,6 +208,7 @@ export function createCallScreen(o: CallScreenOptions): CallScreen {
       heading?.focus();
     },
     destroy() {
+      destroyed = true;
       root.remove();
     },
   };

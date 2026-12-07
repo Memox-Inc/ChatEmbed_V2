@@ -39,6 +39,24 @@ describe('startCall', () => {
     expect(defaultSessionDeps).toHaveBeenCalledTimes(2);
   });
 
+  it('hands the tap-created audio context to the session deps', () => {
+    const ctx = {} as AudioContext;
+    startCall({ ...opts(container), audioContext: ctx });
+    expect(defaultSessionDeps).toHaveBeenCalledWith(ctx);
+  });
+
+  it('end() before live reports a cancellation and leaves focus alone', () => {
+    const o = opts(container);
+    const h = startCall(o);
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    outside.focus();
+    sessionApi.end.mockImplementationOnce(() => sessionOpts.onState('ended', 'visitor'));
+    h.end();
+    expect(o.onEvent).toHaveBeenCalledWith('voice_call_failed', expect.objectContaining({ reason: 'cancelled' }));
+    expect(document.activeElement).toBe(outside);
+  });
+
   it('mounts the screen and injects the styles once into a shadow root', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);

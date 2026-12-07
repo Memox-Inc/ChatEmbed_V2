@@ -37,8 +37,8 @@ export function startCall(opts: StartCallOptions): CallHandle {
 
   session = createCallSession({
     init: opts.init,
-    deps: defaultSessionDeps(),
-    onState: (s, reason) => screen.setState(s, reason),
+    deps: defaultSessionDeps(opts.audioContext),
+    onState: (s, reason, code) => screen.setState(s, reason, code),
     onTranscript: (line) => screen.addTranscript(line),
     onTick: (left) => screen.setSecondsLeft(left),
   });
@@ -47,14 +47,16 @@ export function startCall(opts: StartCallOptions): CallHandle {
     end(after?: () => void): void {
       if (!done) {
         done = true;
+        screen.destroy(); // first, so ending the session never renders or focuses a dead screen
         session?.end();
-        screen.destroy();
       }
       after?.();
     },
   };
 
-  // Synchronous, in the same task as the tap: the browser's gesture rule.
+  // No await before this line. The gesture-bound step (creating and resuming
+  // the AudioContext) already happened in the visitor's tap, in the chat
+  // bundle; it is passed in as opts.audioContext and adopted here.
   void session.start();
 
   return { end: () => handle.end() };
