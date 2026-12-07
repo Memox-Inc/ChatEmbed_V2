@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EmbedInitError, fetchInitConfig, normalizeServerConfig } from './init';
+import { EmbedInitError, fetchInitConfig, fetchVoiceInit, normalizeServerConfig, parseVoiceInit } from './init';
 
 describe('fetchInitConfig', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -239,5 +239,73 @@ describe('normalizeServerConfig — theme snake→camel bridge', () => {
     });
     expect(out.memoxPosthogApiKey).toBe('phc_x');
     expect(out.memoxPosthogHost).toBe('https://eu.i.posthog.com');
+  });
+});
+
+describe('parseVoiceInit', () => {
+  const block = {
+    agent_id: 7,
+    voice_ws_url: 'wss://hub.test/ws/voice/abc/',
+    rate_per_minute_usd: 0.1,
+    max_call_seconds: 300,
+    widget: true,
+    recorded: true,
+  };
+
+  it('returns null without a voice block', () => {
+    expect(parseVoiceInit({})).toBeNull();
+    expect(parseVoiceInit({ voice: null })).toBeNull();
+  });
+
+  it('returns null when voice_ws_url is missing', () => {
+    expect(parseVoiceInit({ voice: { ...block, voice_ws_url: undefined } })).toBeNull();
+    expect(parseVoiceInit({ voice: { ...block, voice_ws_url: '' } })).toBeNull();
+  });
+
+  it('maps the block', () => {
+    expect(parseVoiceInit({ voice: block })).toEqual({
+      wsUrl: 'wss://hub.test/ws/voice/abc/',
+      maxCallSeconds: 300,
+      widget: true,
+      recorded: true,
+    });
+  });
+
+  it('maps widget and recorded strictly', () => {
+    const v = parseVoiceInit({ voice: { ...block, widget: 'true', recorded: 1 } });
+    expect(v?.widget).toBe(false);
+    expect(v?.recorded).toBe(false);
+  });
+});
+
+describe('fetchVoiceInit', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('POSTs to /embed/init/ every call and parses the voice block', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        voice: { voice_ws_url: 'wss://h/ws', max_call_seconds: 60, widget: true, recorded: false },
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const a = await fetchVoiceInit('emb_1', 'https://hub.test/');
+    await fetchVoiceInit('emb_1', 'https://hub.test/');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://hub.test/api/v1/embed/init/');
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).embed_id).toBe('emb_1');
+    expect(a).toEqual({ wsUrl: 'wss://h/ws', maxCallSeconds: 60, widget: true, recorded: false });
+  });
+
+  it('returns null on a failed request', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    expect(await fetchVoiceInit('emb_1', 'https://hub.test')).toBeNull();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500 }));
+    expect(await fetchVoiceInit('emb_1', 'https://hub.test')).toBeNull();
   });
 });
