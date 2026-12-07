@@ -496,6 +496,9 @@
 .mcx-header-btn:hover {
   background: rgba(255, 255, 255, 0.22);
 }
+.mcx-widget--calling > :not(.mcx-header):not(.mcx-call-host) {
+  display: none !important;
+}
 .mcx-header-btn--disabled {
   opacity: 0.5;
   cursor: not-allowed;

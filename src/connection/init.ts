@@ -28,6 +28,7 @@
 
 import { getOrCreateDistinctId } from '../utils/distinct-id';
 import type { ExperimentAssignment } from '../analytics/posthog';
+import type { VoiceInit } from '../voice/types';
 
 export interface InitResponse {
   embed_id: string;
@@ -153,6 +154,9 @@ export async function fetchInitConfig(
     if (Array.isArray(data.experiments) && data.experiments.length > 0) {
       runtime.experiments = data.experiments as ExperimentAssignment[];
     }
+    // The voice block is only kept when the hub sent one, so other callers see no new key.
+    const voiceInit = parseVoiceInit(data);
+    if (voiceInit) runtime.voiceInit = voiceInit;
     return { ...runtime, ...normalizeServerConfig(data.config || {}) };
   } catch (e) {
     // Normalize everything into EmbedInitError so callers have one shape to
@@ -264,4 +268,57 @@ function camelizeTopLevel(obj: Record<string, any>): Record<string, any> {
     }
   }
   return out;
+}
+
+const DEFAULT_MAX_CALL_SECONDS = 180;
+
+/**
+ * Read the ``voice`` block of an /embed/init response. Returns null when the
+ * block or its websocket URL is absent. ``widget`` and ``recorded`` are strict
+ * booleans: anything other than ``true`` is false.
+ */
+export function parseVoiceInit(data: Record<string, any>): VoiceInit | null {
+  const v = data?.voice;
+  if (!v || typeof v !== 'object') return null;
+  if (typeof v.voice_ws_url !== 'string' || !v.voice_ws_url) return null;
+  const max = Number(v.max_call_seconds);
+  return {
+    wsUrl: v.voice_ws_url,
+    // A missing or non-positive cap would show a 0:00 countdown: use the hub's default.
+    maxCallSeconds: Number.isFinite(max) && max > 0 ? max : DEFAULT_MAX_CALL_SECONDS,
+    widget: v.widget === true,
+    recorded: v.recorded === true,
+  };
+}
+
+/**
+ * Fresh init POST (same URL, headers, body and timeout as ``fetchInitConfig``)
+ * used to mint a new voice ws URL per call. Never throws: null on any failure.
+ */
+export async function fetchVoiceInit(embedId: string, apiBase: string): Promise<VoiceInit | null> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(
+    () => controller.abort(new DOMException('Init fetch timed out', 'TimeoutError')),
+    INIT_TIMEOUT_MS,
+  );
+  try {
+    const base = apiBase.replace(/\/$/, '');
+    const resp = await fetch(`${base}/api/v1/embed/init/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        embed_id: embedId,
+        page_url: location.href,
+        page_title: document.title,
+        distinct_id: getOrCreateDistinctId(),
+      }),
+      signal: controller.signal,
+    });
+    if (!resp.ok) return null;
+    return parseVoiceInit(await resp.json());
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }

@@ -414,6 +414,13 @@ export interface ChatEmbedConfig {
    * without translation. See ``LauncherConfig`` for fields.
    */
   launcher?: LauncherConfig;
+  /**
+   * In-browser voice call button. ``'auto'`` (default) shows it when the hub
+   * enabled it for this embed; ``'off'`` hides it on this page.
+   */
+  voice?: 'auto' | 'off';
+  /** Runtime: the ``voice`` block of /embed/init, parsed. Not a customer option. */
+  voiceInit?: import('../voice/types').VoiceInit | null;
 }
 
 export interface StoredMessage {
