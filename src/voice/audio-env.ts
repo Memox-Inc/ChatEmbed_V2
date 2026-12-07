@@ -74,3 +74,92 @@ export function closeContext(ctx: AudioContext): void {
     /* already closed */
   }
 }
+
+/** How long the call waits for a context to start running before giving up. */
+export const RESUME_TIMEOUT_MS = 3000;
+
+/**
+ * Start resuming now (synchronously, inside the tap) and wait at most
+ * `ms`. A context that never starts would otherwise leave the call stuck in
+ * 'requesting-mic'; it rejects with VoiceNotSupportedError instead.
+ */
+export function resumeWithin(ctx: AudioContext, ms: number = RESUME_TIMEOUT_MS): Promise<void> {
+  const resumed = resumeNow(ctx);
+  if ((ctx.state as string) === 'running') return resumed;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(notSupported('The audio context did not start.')), ms);
+  });
+  return Promise.race([resumed, timeout]).finally(() => clearTimeout(timer));
+}
+
+export type AudioSide = 'in' | 'out';
+
+/**
+ * The one AudioContext of a call, shared by capture and playback as in the
+ * hook (useDemoVoiceSession.ts lines 593-594: one 16 kHz context for both).
+ * Created on first acquire() (inside the tap), closed once, after every side
+ * that uses it has released it.
+ */
+export interface SharedContext {
+  /**
+   * The context, created on first call: 16 kHz, or the default rate when the
+   * browser refuses the 16 kHz option (the resampler copes with any rate).
+   * Throws VoiceNotSupportedError when neither works or after it was closed.
+   */
+  acquire(): AudioContext;
+  /** The context if created and not closed, else null. Never creates. */
+  current(): AudioContext | null;
+  /** Close the current context and create one at the default rate. */
+  rebuildAtDefaultRate(): AudioContext;
+  /** A side is done with it; the context closes when every side has released. */
+  release(side: AudioSide): void;
+}
+
+export function createSharedContext(
+  env: AudioEnv,
+  sides: AudioSide[] = ['in', 'out'],
+): SharedContext {
+  let ctx: AudioContext | null = null;
+  let closed = false;
+  const holders = new Set<AudioSide>(sides);
+
+  function adopt(c: AudioContext): AudioContext {
+    ctx = c;
+    keepRunning(c);
+    void resumeNow(c); // start resuming inside the tap
+    return c;
+  }
+
+  function make(withRate: boolean): AudioContext {
+    try {
+      return withRate ? env.createContext({ sampleRate: 16000 }) : env.createContext();
+    } catch (err) {
+      if (withRate) return make(false); // some browsers reject the sampleRate option
+      throw (err as { name?: string })?.name === NOT_SUPPORTED
+        ? err
+        : notSupported('Could not create an AudioContext.');
+    }
+  }
+
+  return {
+    acquire() {
+      if (closed) throw notSupported('The call audio is closed.');
+      return ctx ?? adopt(make(true));
+    },
+    current: () => ctx,
+    rebuildAtDefaultRate() {
+      if (closed) throw notSupported('The call audio is closed.');
+      if (ctx) closeContext(ctx);
+      ctx = null;
+      return adopt(make(false));
+    },
+    release(side) {
+      holders.delete(side);
+      if (holders.size > 0 || closed) return;
+      closed = true;
+      if (ctx) closeContext(ctx);
+      ctx = null;
+    },
+  };
+}

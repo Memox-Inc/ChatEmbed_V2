@@ -5,14 +5,14 @@ import { fakeEnv } from './audio-fakes';
 const pcm = (n: number, v = 0x7fff) => new Int16Array(n).fill(v).buffer;
 
 describe('createAudioOut', () => {
-  it('prime() creates and resumes the context (call it inside the tap)', () => {
+  it('standalone, it creates and resumes one 16 kHz context on first play', () => {
     const env = fakeEnv();
     const out = createAudioOut(env);
-    out.prime();
+    out.play(pcm(160), 16000);
+    out.play(pcm(160), 16000);
     expect(env.createContext).toHaveBeenCalledTimes(1);
+    expect(env.createContext).toHaveBeenCalledWith({ sampleRate: 16000 });
     expect(env.contexts[0].resume).toHaveBeenCalled();
-    out.prime();
-    expect(env.createContext).toHaveBeenCalledTimes(1);
   });
 
   it('converts int16 to float by /0x7fff at the frame sample rate', () => {
@@ -28,7 +28,7 @@ describe('createAudioOut', () => {
   it('schedules frames back to back on a monotonic cursor', () => {
     const env = fakeEnv();
     const out = createAudioOut(env);
-    out.prime();
+    out.play(pcm(0), 16000); // creates the context
     const ctx = env.contexts[0];
     ctx.currentTime = 1;
     out.play(pcm(1600), 16000); // 0.1 s
@@ -44,7 +44,7 @@ describe('createAudioOut', () => {
   it('flush() stops queued audio and resets the cursor to now (barge-in)', () => {
     const env = fakeEnv();
     const out = createAudioOut(env);
-    out.prime();
+    out.play(pcm(0), 16000); // creates the context
     const ctx = env.contexts[0];
     out.play(pcm(16000), 16000); // 1 s
     out.play(pcm(16000), 16000);
@@ -83,7 +83,7 @@ describe('createAudioOut', () => {
   it('auto-resumes an "interrupted" context', () => {
     const env = fakeEnv();
     const out = createAudioOut(env);
-    out.prime();
+    out.play(pcm(0), 16000); // creates the context
     const ctx = env.contexts[0];
     ctx.resume.mockClear();
     ctx.state = 'interrupted';

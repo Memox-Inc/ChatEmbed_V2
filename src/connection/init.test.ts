@@ -271,6 +271,13 @@ describe('parseVoiceInit', () => {
     });
   });
 
+  it('falls back to 180 s when max_call_seconds is missing or not positive', () => {
+    for (const bad of [undefined, null, 0, -5, 'abc', NaN]) {
+      expect(parseVoiceInit({ voice: { ...block, max_call_seconds: bad } })?.maxCallSeconds).toBe(180);
+    }
+    expect(parseVoiceInit({ voice: { ...block, max_call_seconds: '90' } })?.maxCallSeconds).toBe(90);
+  });
+
   it('maps widget and recorded strictly', () => {
     const v = parseVoiceInit({ voice: { ...block, widget: 'true', recorded: 1 } });
     expect(v?.widget).toBe(false);

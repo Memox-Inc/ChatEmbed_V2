@@ -10,11 +10,11 @@
 import type { AudioIn } from './types';
 import {
   type AudioEnv,
-  closeContext,
+  type SharedContext,
+  createSharedContext,
   defaultAudioEnv,
-  keepRunning,
   notSupported,
-  resumeNow,
+  resumeWithin,
 } from './audio-env';
 import { FRAME_SAMPLES, Resampler, createFramer, float32ToInt16 } from './pcm';
 import { WORKLET_SOURCE } from './worklet-source';
@@ -40,10 +40,13 @@ function ownBuffer(frame: Int16Array): ArrayBuffer {
     : buf.slice(frame.byteOffset, frame.byteOffset + frame.byteLength);
 }
 
-export function createAudioIn(env: AudioEnv = defaultAudioEnv()): AudioIn {
+export function createAudioIn(
+  env: AudioEnv = defaultAudioEnv(),
+  shared: SharedContext = createSharedContext(env, ['in']),
+): AudioIn {
   let started = false;
   let stopped = false;
-  let ctx: AudioContext | null = null;
+  let released = false;
   let stream: MediaStream | null = null;
   let workletNode: AudioWorkletNode | null = null;
   let processor: ScriptProcessorNode | null = null;
@@ -77,34 +80,43 @@ export function createAudioIn(env: AudioEnv = defaultAudioEnv()): AudioIn {
       stream = null;
     }
     onTrackEnded = null;
-    if (ctx) closeContext(ctx);
-    ctx = null;
+    if (!released) {
+      released = true;
+      shared.release('in'); // closes the context once playback is done with it too
+    }
   }
 
+  /** Load the worklet from a Blob URL; false when the page or browser refuses. */
+  async function loadWorklet(c: AudioContext): Promise<boolean> {
+    if (!c.audioWorklet || typeof c.audioWorklet.addModule !== 'function') return false;
+    let url: string | null = null;
+    try {
+      url = env.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'application/javascript' }));
+      await c.audioWorklet.addModule(url);
+      return true;
+    } catch {
+      return false; // CSP blocks blob:, no Blob URLs, or the module failed: fall back.
+    } finally {
+      if (url !== null) env.revokeObjectURL(url);
+    }
+  }
+
+  const hasProcessor = (c: AudioContext) => typeof c.createScriptProcessor === 'function';
+
   async function run(
-    c: AudioContext,
+    first: AudioContext,
     resumed: Promise<void>,
     onFrame: (pcm16: ArrayBuffer) => void,
     onLost: () => void,
   ): Promise<void> {
+    let c = first;
     await resumed;
 
-    // Try to load the worklet first; knowing whether any capture path exists
-    // before the mic prompt means an unsupported site never asks for the mic.
-    let worklet = false;
-    if (c.audioWorklet && typeof c.audioWorklet.addModule === 'function') {
-      const url = env.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'application/javascript' }));
-      try {
-        await c.audioWorklet.addModule(url);
-        worklet = true;
-      } catch {
-        worklet = false; // CSP blocks blob: or the module failed: fall back below.
-      } finally {
-        env.revokeObjectURL(url);
-      }
-    }
+    // Load the worklet first; knowing whether any capture path exists before
+    // the mic prompt means an unsupported site never asks for the mic.
+    let worklet = await loadWorklet(c);
     if (stopped) return;
-    if (!worklet && typeof c.createScriptProcessor !== 'function') {
+    if (!worklet && !hasProcessor(c)) {
       throw notSupported('Neither AudioWorklet nor ScriptProcessorNode is available.');
     }
 
@@ -118,10 +130,26 @@ export function createAudioIn(env: AudioEnv = defaultAudioEnv()): AudioIn {
 
     // iOS Safari: the permission dialog can suspend a running context.
     // Resume again (no-op when running). Hook lines 655-657.
-    await resumeNow(c);
+    await resumeWithin(c);
     if (stopped) return;
 
-    const source = c.createMediaStreamSource(s);
+    let source: MediaStreamAudioSourceNode;
+    try {
+      source = c.createMediaStreamSource(s);
+    } catch {
+      // Firefox refuses to connect a mic stream to a context at another rate.
+      // Rebuild the shared context at the default rate and try once more.
+      c = shared.rebuildAtDefaultRate();
+      await resumeWithin(c);
+      if (stopped) return;
+      worklet = await loadWorklet(c);
+      if (stopped) return;
+      try {
+        source = c.createMediaStreamSource(s);
+      } catch {
+        throw notSupported('Could not connect the microphone to Web Audio.');
+      }
+    }
     connected.push(source);
 
     let node: AudioNode | null = null;
@@ -138,7 +166,7 @@ export function createAudioIn(env: AudioEnv = defaultAudioEnv()): AudioIn {
       }
     }
     if (!node) {
-      if (typeof c.createScriptProcessor !== 'function') {
+      if (!hasProcessor(c)) {
         throw notSupported('Neither AudioWorklet nor ScriptProcessorNode is available.');
       }
       const p = c.createScriptProcessor(PROCESSOR_BUFFER, 1, 1);
@@ -177,19 +205,18 @@ export function createAudioIn(env: AudioEnv = defaultAudioEnv()): AudioIn {
       if (started) return Promise.reject(new Error('AudioIn already started'));
       started = true;
       // Synchronous part: runs inside the visitor's tap, before any await, so
-      // the browser's autoplay rule lets the context run. Pinned to 16 kHz as
-      // the hook does (lines 585-593): the browser's resampler gives speech
-      // the server VAD detects; the worklet's resampler is then an identity.
+      // the browser's autoplay rule lets the context run. The shared context
+      // is pinned to 16 kHz as the hook does (lines 585-593): the browser's
+      // resampler gives speech the server VAD detects; the worklet's resampler
+      // is then an identity.
       let c: AudioContext;
       try {
-        c = env.createContext({ sampleRate: 16000 });
+        c = shared.acquire();
       } catch (err) {
-        stopped = true;
+        stop();
         return Promise.reject(err);
       }
-      ctx = c;
-      keepRunning(c);
-      const resumed = resumeNow(c);
+      const resumed = resumeWithin(c);
       return run(c, resumed, onFrame, onLost).catch((err) => {
         stop();
         throw err;

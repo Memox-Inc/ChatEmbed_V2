@@ -14,8 +14,7 @@ import type { AudioIn, AudioOut, CallEndReason, CallState, VoiceInit } from './t
 import { describeMicError, mapCloseCode } from './reasons';
 import { arrayBufferToBase64, base64ToArrayBuffer } from './pcm';
 import { isMicBlockedInAppBrowser } from './in-app-browser';
-import { createAudioIn } from './audio-in';
-import { createAudioOut } from './audio-out';
+import { createAudioIO } from './audio-io';
 import { NOT_SUPPORTED } from './audio-env';
 
 export interface SessionDeps {
@@ -52,11 +51,13 @@ export interface CreateCallSessionOptions {
 const WS_OPEN = 1; // WebSocket.OPEN, without relying on the global.
 const DEFAULT_PLAYBACK_RATE = 24000; // hook line 729
 
+/** Real browser deps. Audio in/out are single-use: call this fresh for every call. */
 export function defaultSessionDeps(): SessionDeps {
+  const { audioIn, audioOut } = createAudioIO();
   return {
     createSocket: (url) => new WebSocket(url),
-    audioIn: createAudioIn(),
-    audioOut: createAudioOut(),
+    audioIn,
+    audioOut,
     now: () => Date.now(),
     micBlockedInAppBrowser: () => isMicBlockedInAppBrowser(),
   };
@@ -135,7 +136,10 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
     switch (data.type) {
       case 'audio':
         if (typeof data.pcm === 'string') {
-          deps.audioOut.play(base64ToArrayBuffer(data.pcm), data.sample_rate ?? DEFAULT_PLAYBACK_RATE);
+          // A malformed frame (bad base64, bad rate) is dropped; the call goes on.
+          safe(() =>
+            deps.audioOut.play(base64ToArrayBuffer(data.pcm), data.sample_rate ?? DEFAULT_PLAYBACK_RATE),
+          );
         }
         break;
       case 'clear':
@@ -194,8 +198,12 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
 
   function onFrame(pcm16: ArrayBuffer): void {
     const ws = socket;
-    if (!ws || ws.readyState !== WS_OPEN || muted) return; // hook line 757
-    safe(() => ws.send(JSON.stringify({ type: 'audio', pcm: arrayBufferToBase64(pcm16) })));
+    if (!ws || ws.readyState !== WS_OPEN) return; // hook line 757
+    // Muted: keep the stream going with silence of the same length, as the
+    // hook does by disabling the track (lines 436-444: a disabled track
+    // delivers zeros), so the server's audio clock never stalls.
+    const out = muted ? new ArrayBuffer(pcm16.byteLength) : pcm16;
+    safe(() => ws.send(JSON.stringify({ type: 'audio', pcm: arrayBufferToBase64(out) })));
   }
 
   function onLost(): void {
@@ -214,9 +222,8 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
 
     setState('requesting-mic');
     // Everything up to audioIn.start's first internal await runs synchronously
-    // inside the visitor's tap: both AudioContexts are created and resumed
-    // before the gesture can be lost.
-    safe(() => deps.audioOut.prime());
+    // inside the visitor's tap: the call's one AudioContext is created and
+    // resumed before the gesture can be lost.
     let mic: Promise<void>;
     try {
       mic = deps.audioIn.start(onFrame, onLost);

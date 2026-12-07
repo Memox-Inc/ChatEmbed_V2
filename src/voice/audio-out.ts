@@ -4,29 +4,16 @@
 // no gaps between frames; an interruption stops everything queued and resets
 // the cursor to "now".
 import type { AudioOut } from './types';
-import { type AudioEnv, closeContext, defaultAudioEnv, keepRunning, resumeNow } from './audio-env';
+import { type AudioEnv, type SharedContext, createSharedContext, defaultAudioEnv } from './audio-env';
 import { int16ToFloat32 } from './pcm';
 
-export function createAudioOut(env: AudioEnv = defaultAudioEnv()): AudioOut {
-  let ctx: AudioContext | null = null;
+export function createAudioOut(
+  env: AudioEnv = defaultAudioEnv(),
+  shared: SharedContext = createSharedContext(env, ['out']),
+): AudioOut {
   let stopped = false;
   let cursor = 0;
   const active = new Set<AudioBufferSourceNode>();
-
-  function ensure(): AudioContext | null {
-    if (stopped) return null;
-    if (ctx) return ctx;
-    try {
-      // Default rate: frames carry their own rate and createBuffer resamples.
-      const c = env.createContext();
-      keepRunning(c);
-      void resumeNow(c);
-      ctx = c;
-    } catch {
-      ctx = null;
-    }
-    return ctx;
-  }
 
   function flush(): void {
     active.forEach((src) => {
@@ -38,16 +25,20 @@ export function createAudioOut(env: AudioEnv = defaultAudioEnv()): AudioOut {
       }
     });
     active.clear();
+    const ctx = shared.current();
     cursor = ctx ? ctx.currentTime : 0;
   }
 
   return {
-    prime() {
-      ensure();
-    },
     play(pcm16, sampleRate) {
-      const c = ensure();
-      if (!c) return;
+      if (stopped) return;
+      let c: AudioContext;
+      try {
+        // Normally already created by audio in, inside the tap.
+        c = shared.acquire();
+      } catch {
+        return;
+      }
       const samples = new Int16Array(pcm16, 0, Math.floor(pcm16.byteLength / 2));
       if (samples.length === 0) return;
       const buffer = c.createBuffer(1, samples.length, sampleRate);
@@ -66,9 +57,8 @@ export function createAudioOut(env: AudioEnv = defaultAudioEnv()): AudioOut {
       if (stopped) return;
       flush();
       stopped = true;
-      if (ctx) closeContext(ctx);
-      ctx = null;
       cursor = 0;
+      shared.release('out'); // closes the context once capture is done with it too
     },
   };
 }

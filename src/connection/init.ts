@@ -267,6 +267,8 @@ function camelizeTopLevel(obj: Record<string, any>): Record<string, any> {
   return out;
 }
 
+const DEFAULT_MAX_CALL_SECONDS = 180;
+
 /**
  * Read the ``voice`` block of an /embed/init response. Returns null when the
  * block or its websocket URL is absent. ``widget`` and ``recorded`` are strict
@@ -276,9 +278,11 @@ export function parseVoiceInit(data: Record<string, any>): VoiceInit | null {
   const v = data?.voice;
   if (!v || typeof v !== 'object') return null;
   if (typeof v.voice_ws_url !== 'string' || !v.voice_ws_url) return null;
+  const max = Number(v.max_call_seconds);
   return {
     wsUrl: v.voice_ws_url,
-    maxCallSeconds: Number(v.max_call_seconds) || 0,
+    // A missing or non-positive cap would show a 0:00 countdown: use the hub's default.
+    maxCallSeconds: Number.isFinite(max) && max > 0 ? max : DEFAULT_MAX_CALL_SECONDS,
     widget: v.widget === true,
     recorded: v.recorded === true,
   };

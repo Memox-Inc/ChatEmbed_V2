@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCallSession, type SessionDeps } from './session';
+import { base64ToArrayBuffer } from './pcm';
 import type { CallEndReason, CallState, VoiceInit } from './types';
 
 class FakeSocket {
@@ -50,7 +51,7 @@ function setup(opts: { micError?: unknown; blockedInApp?: boolean; holdMic?: boo
     }),
     stop: vi.fn(),
   };
-  const audioOut = { prime: vi.fn(), play: vi.fn(), flush: vi.fn(), stop: vi.fn() };
+  const audioOut = { play: vi.fn(), flush: vi.fn(), stop: vi.fn() };
   const deps: SessionDeps = {
     createSocket: vi.fn((url: string) => {
       const s = new FakeSocket(url);
@@ -150,10 +151,9 @@ describe('createCallSession', () => {
     expect(t.audioOut.play.mock.calls[0][1]).toBe(24000);
   });
 
-  it('primes audio out and starts audio in synchronously, before any await (user gesture)', () => {
+  it('starts audio in synchronously, before any await (user gesture)', () => {
     const t = setup();
     void t.session.start();
-    expect(t.audioOut.prime).toHaveBeenCalledTimes(1);
     expect(t.audioIn.start).toHaveBeenCalledTimes(1);
   });
 
@@ -300,17 +300,36 @@ describe('createCallSession', () => {
     expect(t.sockets[0].sent).toEqual([{ type: 'audio', pcm: 'AQD//wAB' }]);
   });
 
-  it('mute stops frames being sent but keeps the socket open', async () => {
+  it('mute sends zero-filled frames of the same length and keeps the socket open', async () => {
     const t = setup();
     await live(t);
     t.session.setMuted(true);
-    t.frame(new Int16Array(320).buffer);
-    expect(t.sockets[0].sent).toEqual([]);
+    t.frame(new Int16Array(320).fill(1234).buffer);
+    expect(t.sockets[0].sent.length).toBe(1);
+    const muted = new Int16Array(base64ToArrayBuffer(t.sockets[0].sent[0].pcm));
+    expect(muted.length).toBe(320);
+    expect(muted.every((v) => v === 0)).toBe(true);
     expect(t.sockets[0].close).not.toHaveBeenCalled();
     expect(t.session.state).toBe('live');
     t.session.setMuted(false);
-    t.frame(new Int16Array(320).buffer);
-    expect(t.sockets[0].sent.length).toBe(1);
+    t.frame(new Int16Array(320).fill(1234).buffer);
+    const live2 = new Int16Array(base64ToArrayBuffer(t.sockets[0].sent[1].pcm));
+    expect(live2[0]).toBe(1234);
+  });
+
+  it('a malformed audio frame is dropped; the call stays live and the next frame plays', async () => {
+    const t = setup();
+    await live(t);
+    t.sockets[0].message({ type: 'audio', pcm: '%%% not base64 %%%', sample_rate: 24000 });
+    expect(t.session.state).toBe('live');
+    t.audioOut.play.mockImplementationOnce(() => {
+      throw new Error('bad rate');
+    });
+    t.sockets[0].message({ type: 'audio', pcm: 'AQD//wAB', sample_rate: -1 });
+    expect(t.session.state).toBe('live');
+    t.sockets[0].message({ type: 'audio', pcm: 'AQD//wAB', sample_rate: 24000 });
+    expect(t.audioOut.play).toHaveBeenCalledTimes(2);
+    expect(Array.from(new Int16Array(t.audioOut.play.mock.calls[1][0]))).toEqual([1, -1, 256]);
   });
 
   it('microphone rejected with NotFoundError → error/no-mic, no socket ever created', async () => {
