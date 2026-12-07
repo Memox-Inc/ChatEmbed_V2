@@ -15,6 +15,8 @@ const m = vi.hoisted(() => ({
   resume: vi.fn(),
   audioCtor: vi.fn(),
   audioClose: vi.fn(),
+  capture: vi.fn(),
+  ctxs: [] as any[],
 }));
 
 vi.mock('./connection/init', () => ({
@@ -27,7 +29,7 @@ vi.mock('./voice/loader', () => ({ loadVoiceModule: m.loadVoiceModule }));
 vi.mock('./analytics/embed-events', () => ({ postEmbedEvent: m.postEmbedEvent }));
 vi.mock('./analytics/posthog', () => ({
   init: vi.fn(),
-  capture: vi.fn(),
+  capture: m.capture,
   identify: vi.fn(),
   group: vi.fn(),
   setExperimentTags: vi.fn(),
@@ -98,12 +100,16 @@ beforeEach(() => {
   tag.src = 'https://cdn.test/gh/Memox-Inc/ChatEmbed_V2@v3/dist/chat-embed.js';
   document.head.appendChild(tag);
   localStorage.clear();
-  Object.values(m).forEach((f) => f.mockReset());
+  Object.values(m).forEach((f) => typeof f === 'function' && (f as any).mockReset());
   Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
   Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn() }, configurable: true });
-  m.audioCtor.mockImplementation(function (this: any) {
+  m.ctxs = [];
+  m.audioCtor.mockImplementation(function (this: any, opts?: unknown) {
+    this.opts = opts;
+    this.state = 'running';
     this.resume = m.resume;
     this.close = m.audioClose;
+    m.ctxs.push(this);
   });
   (window as any).AudioContext = m.audioCtor;
   m.handleEnd.mockReset();
@@ -162,11 +168,12 @@ describe('tap', () => {
     await boot({ voiceInit: PAGE_INIT });
     callBtn()!.click(); // no await after this line
     expect(m.audioCtor).toHaveBeenCalledTimes(1);
+    expect(m.audioCtor).toHaveBeenCalledWith({ sampleRate: 16000 });
     expect(m.resume).toHaveBeenCalledTimes(1);
     expect(root.querySelector('.mcx-call-host')!.textContent).toContain('Calling…');
     expect(m.fetchVoiceInit).toHaveBeenCalledTimes(1);
     expect(m.loadVoiceModule).toHaveBeenCalledTimes(1);
-    expect(messages().style.display).toBe('none');
+    expect(root.querySelector('.mcx-widget')!.classList.contains('mcx-widget--calling')).toBe(true);
   });
 
   it('every tap fetches a fresh init and passes the NEW wsUrl to startCall', async () => {
@@ -184,14 +191,20 @@ describe('tap', () => {
     expect(m.startCall.mock.calls.map((c) => c[0].init.wsUrl)).not.toContain('wss://hub/old');
   });
 
-  it('hides the message list and input (not removed) and restores them on close, focusing the call button', async () => {
+  it('marks the panel as calling (CSS hides the chat, nothing removed) and restores it on close, focusing the call button', async () => {
     await boot({ voiceInit: PAGE_INIT });
+    const widget = root.querySelector('.mcx-widget')!;
     callBtn()!.click();
     await flush();
-    expect(messages().style.display).toBe('none');
+    expect(widget.classList.contains('mcx-widget--calling')).toBe(true);
     expect(messages().isConnected).toBe(true);
     expect(root.querySelector('.mcx-call-host')).not.toBeNull();
+    // refresh / clear-session are disabled during the call, close stays usable
+    const btns = Array.from(root.querySelectorAll('.mcx-header-btn'));
+    expect(btns.filter((b) => b.classList.contains('mcx-header-btn--disabled'))).toHaveLength(2);
     m.startCall.mock.calls[0][0].onClose();
+    expect(widget.classList.contains('mcx-widget--calling')).toBe(false);
+    expect(root.querySelectorAll('.mcx-header-btn--disabled')).toHaveLength(0);
     expect(messages().style.display).toBe('');
     expect(root.querySelector('.mcx-call-host')).toBeNull();
     expect(root.activeElement).toBe(callBtn());
@@ -230,7 +243,20 @@ describe('tap', () => {
     await boot({ voiceInit: PAGE_INIT });
     callBtn()!.click();
     await flush();
-    expect(root.querySelector('.mcx-call-host')!.textContent).toContain("Couldn't start the call");
+    const text = root.querySelector('.mcx-call-host')!.textContent!;
+    expect(text).toContain('Calls are not available right now');
+    expect(text).toContain('You can keep chatting here.');
+    expect(text).not.toContain("Couldn't start");
+    expect(m.startCall).not.toHaveBeenCalled();
+    expect(m.capture).toHaveBeenCalledWith('voice_call_failed', expect.objectContaining({ reason: 'unavailable' }));
+  });
+
+  it('init without widget:true gets the same unavailable wording', async () => {
+    m.fetchVoiceInit.mockResolvedValue({ ...FRESH(1), widget: false });
+    await boot({ voiceInit: PAGE_INIT });
+    callBtn()!.click();
+    await flush();
+    expect(root.querySelector('.mcx-call-host')!.textContent).toContain('Calls are not available right now');
     expect(m.startCall).not.toHaveBeenCalled();
   });
 
@@ -242,7 +268,7 @@ describe('tap', () => {
     await flush();
     expect(m.fetchVoiceInit).toHaveBeenCalledTimes(2);
     expect(m.startCall).toHaveBeenCalledTimes(2);
-    expect(messages().style.display).toBe('none');
+    expect(root.querySelector('.mcx-widget')!.classList.contains('mcx-widget--calling')).toBe(true);
   });
 });
 
@@ -267,50 +293,177 @@ describe('ending the call from outside', () => {
 });
 
 describe('events and the silent retry', () => {
-  it('forwards onEvent to postEmbedEvent with the same name and props', async () => {
+  it('forwards onEvent to PostHog only, never to the hub events endpoint', async () => {
     await boot({ voiceInit: PAGE_INIT });
     callBtn()!.click();
     await flush();
     const { onEvent } = m.startCall.mock.calls[0][0];
     onEvent('voice_call_started', {});
     onEvent('voice_call_ended', { seconds: 42, reason: 'visitor' });
-    expect(m.postEmbedEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ eventType: 'voice_call_started', embedId: 'emb_test', metadata: {} }),
-    );
-    expect(m.postEmbedEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ eventType: 'voice_call_ended', metadata: { seconds: 42, reason: 'visitor' } }),
-    );
+    expect(m.capture).toHaveBeenCalledWith('voice_call_started', {});
+    expect(m.capture).toHaveBeenCalledWith('voice_call_ended', { seconds: 42, reason: 'visitor' });
+    expect(m.postEmbedEvent).not.toHaveBeenCalled();
   });
 
-  it('unavailable within 2 s on the first attempt: one silent retry with a fresh init, failure not forwarded', async () => {
+  it('close code 4404 on the first attempt: one silent retry with a fresh init, same context, failure not forwarded', async () => {
     await boot({ voiceInit: PAGE_INIT });
     callBtn()!.click();
     await flush();
-    m.startCall.mock.calls[0][0].onEvent('voice_call_failed', { reason: 'unavailable', ms: 400 });
+    const first = m.startCall.mock.calls[0][0];
+    first.onEvent('voice_call_failed', { reason: 'unavailable', ms: 5000, code: 4404 });
     await flush();
     expect(m.handleEnd).toHaveBeenCalledTimes(1);
     expect(m.fetchVoiceInit).toHaveBeenCalledTimes(2);
     expect(m.startCall).toHaveBeenCalledTimes(2);
     expect(m.startCall.mock.calls[1][0].init.wsUrl).toBe('wss://hub/fresh-2');
-    expect(m.postEmbedEvent).not.toHaveBeenCalled();
-    // second failure is final: forwarded, no third attempt
-    m.startCall.mock.calls[1][0].onEvent('voice_call_failed', { reason: 'unavailable', ms: 300 });
+    expect(m.startCall.mock.calls[1][0].audioContext).toBe(first.audioContext);
+    expect(m.audioCtor).toHaveBeenCalledTimes(1);
+    expect(m.capture).not.toHaveBeenCalledWith('voice_call_failed', expect.anything());
+    // second 4404 is final: forwarded, no third attempt
+    m.startCall.mock.calls[1][0].onEvent('voice_call_failed', { reason: 'unavailable', ms: 300, code: 4404 });
     await flush();
     expect(m.startCall).toHaveBeenCalledTimes(2);
-    expect(m.postEmbedEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ eventType: 'voice_call_failed', metadata: { reason: 'unavailable', ms: 300 } }),
-    );
+    expect(m.capture).toHaveBeenCalledWith('voice_call_failed', expect.objectContaining({ code: 4404 }));
   });
 
-  it('unavailable after 2 s, or any other reason: no retry', async () => {
+  it.each([4402, 4403, 4429, 4500, undefined])(
+    'close code %s (or none) shows its copy at once: no second token, no second socket',
+    async (code) => {
+      await boot({ voiceInit: PAGE_INIT });
+      callBtn()!.click();
+      await flush();
+      const props: Record<string, unknown> = { reason: 'unavailable', ms: 100 };
+      if (code !== undefined) props.code = code;
+      m.startCall.mock.calls[0][0].onEvent('voice_call_failed', props);
+      await flush();
+      expect(m.fetchVoiceInit).toHaveBeenCalledTimes(1);
+      expect(m.startCall).toHaveBeenCalledTimes(1);
+      expect(m.handleEnd).not.toHaveBeenCalled();
+      expect(m.capture).toHaveBeenCalledWith('voice_call_failed', props);
+    },
+  );
+});
+
+describe('audio context ownership', () => {
+  it('exactly one AudioContext per call; startCall gets that very instance; closed when the screen closes', async () => {
     await boot({ voiceInit: PAGE_INIT });
     callBtn()!.click();
     await flush();
-    const { onEvent } = m.startCall.mock.calls[0][0];
-    onEvent('voice_call_failed', { reason: 'unavailable', ms: 2500 });
-    onEvent('voice_call_failed', { reason: 'busy', ms: 100 });
+    expect(m.audioCtor).toHaveBeenCalledTimes(1);
+    expect(m.startCall.mock.calls[0][0].audioContext).toBe(m.ctxs[0]);
+    expect(m.audioClose).not.toHaveBeenCalled();
+    m.startCall.mock.calls[0][0].onClose();
+    expect(m.audioClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('Call again is a new tap: a fresh context replaces the old one', async () => {
+    await boot({ voiceInit: PAGE_INIT });
+    callBtn()!.click();
     await flush();
+    m.startCall.mock.calls[0][0].onRetry();
+    await flush();
+    expect(m.audioCtor).toHaveBeenCalledTimes(2);
+    expect(m.audioClose).toHaveBeenCalledTimes(1);
+    expect(m.startCall.mock.calls[1][0].audioContext).toBe(m.ctxs[1]);
+  });
+
+  it('falls back to a default-rate context when the 16 kHz option is refused', async () => {
+    m.audioCtor.mockImplementation(function (this: any, opts?: unknown) {
+      if (opts) throw new Error('bad rate');
+      this.resume = m.resume;
+      this.close = m.audioClose;
+      m.ctxs.push(this);
+    });
+    await boot({ voiceInit: PAGE_INIT });
+    callBtn()!.click();
+    await flush();
+    expect(m.startCall.mock.calls[0][0].audioContext).toBe(m.ctxs[0]);
+  });
+});
+
+describe('races and page hide', () => {
+  it('tap, close, module resolves later: startCall is never called', async () => {
+    let resolveMod!: (v: unknown) => void;
+    m.loadVoiceModule.mockReturnValue(new Promise((r) => (resolveMod = r)));
+    await boot({ voiceInit: PAGE_INIT });
+    callBtn()!.click();
+    (window as any).openChat();
+    (window as any).closeChat();
+    resolveMod({ startCall: m.startCall });
+    await flush();
+    expect(m.startCall).not.toHaveBeenCalled();
+    expect(m.audioClose).toHaveBeenCalledTimes(1);
+    expect(m.capture).toHaveBeenCalledWith('voice_call_failed', expect.objectContaining({ reason: 'cancelled' }));
+  });
+
+  it('double tap while loading: one init fetch, one module load, one startCall', async () => {
+    await boot({ voiceInit: PAGE_INIT });
+    callBtn()!.click();
+    callBtn()!.click();
+    await flush();
+    expect(m.fetchVoiceInit).toHaveBeenCalledTimes(1);
+    expect(m.loadVoiceModule).toHaveBeenCalledTimes(1);
     expect(m.startCall).toHaveBeenCalledTimes(1);
-    expect(m.postEmbedEvent).toHaveBeenCalledTimes(2);
+    expect(m.audioCtor).toHaveBeenCalledTimes(1);
+  });
+
+  it('destroy() before the module arrives: no startCall, context closed', async () => {
+    let resolveMod!: (v: unknown) => void;
+    m.loadVoiceModule.mockReturnValue(new Promise((r) => (resolveMod = r)));
+    await boot({ voiceInit: PAGE_INIT });
+    callBtn()!.click();
+    (window as any).MemoxChatWidget.destroy();
+    resolveMod({ startCall: m.startCall });
+    await flush();
+    expect(m.startCall).not.toHaveBeenCalled();
+    expect(m.audioClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('pagehide ends an active call when the gate passed; destroy() removes the listener', async () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    await boot({ voiceInit: PAGE_INIT });
+    expect(add.mock.calls.filter((c) => c[0] === 'pagehide')).toHaveLength(1);
+    callBtn()!.click();
+    await flush();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(m.handleEnd).toHaveBeenCalledTimes(1);
+    (window as any).MemoxChatWidget.destroy();
+    expect(remove.mock.calls.filter((c) => c[0] === 'pagehide')).toHaveLength(1);
+    add.mockRestore();
+    remove.mockRestore();
+  });
+
+  it('flag off: no pagehide listener is added', async () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    await boot();
+    expect(add.mock.calls.filter((c) => c[0] === 'pagehide')).toHaveLength(0);
+    add.mockRestore();
+  });
+});
+
+describe('lead form and state changes during a call', () => {
+  it('a showing lead form is hidden by the calling class and intact afterwards; list display is never touched', async () => {
+    vi.resetModules();
+    (window as any).__simpleChatEmbedLeadCaptured = false;
+    m.fetchInitConfig.mockResolvedValue({ title: 'Acme', voiceInit: PAGE_INIT });
+    (window as any).MemoxChatConfig = { embedId: 'emb_test', apiBase: 'https://hub.test', leadCapture: true };
+    await import('./index');
+    await flush();
+    root = document.getElementById('memox-chat-embed-host')!.shadowRoot!;
+    const widget = root.querySelector('.mcx-widget')!;
+    const form = Array.from(widget.children).find((c) => c.className.includes('mcx-lead'))!;
+    expect(form, Array.from(widget.children).map((c) => c.className).join('|')).toBeDefined();
+    const before = messages().style.display;
+    callBtn()!.click();
+    await flush();
+    expect(widget.classList.contains('mcx-widget--calling')).toBe(true);
+    expect(form.isConnected).toBe(true);
+    // refresh/clear-session cannot be triggered mid-call
+    (root.querySelector('.mcx-header-btn[title="Clear chat history"]') as HTMLElement).click();
+    m.startCall.mock.calls[0][0].onClose();
+    expect(widget.classList.contains('mcx-widget--calling')).toBe(false);
+    expect(form.isConnected).toBe(true);
+    expect(messages().style.display).toBe(before);
   });
 });

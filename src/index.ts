@@ -348,6 +348,7 @@ async function init(): Promise<void> {
   // the browser can do it; otherwise the DOM and network are exactly as before.
   const businessName = config.title || 'Chat';
   let callLauncher: CallLauncher | null = null;
+  let pageHideHandler: (() => void) | null = null;
   if (
     shouldShowCallButton({
       voice: config.voiceInit ?? null,
@@ -364,19 +365,17 @@ async function init(): Promise<void> {
       businessName,
       scriptSrc: CHAT_SCRIPT_SRC,
       callBtn: headerRefs.callBtn,
+      widget,
       anchor: messagesEl,
-      hideWhileCalling: () => [messagesEl, scrollBtn, quickQuestionsEl, inputBar.container],
-      postEvent: (name, props) => {
-        void postEmbedEvent({
-          baseUrl: config.baseUrl ?? '',
-          embedId: config.embedId ?? '',
-          eventType: name,
-          distinctId: getOrCreateDistinctId(),
-          metadata: props,
-        });
-      },
+      setBusy: (busy) => headerRefs.setButtonsDisabled(busy || isFormShowing),
+      // PostHog only (a no-op when it is not configured). The hub's
+      // /embed/events/ endpoint rejects event names it does not know.
+      postEvent: (name, props) => analytics.capture(name, props),
     });
     headerRefs.callBtn.addEventListener('click', () => callLauncher?.onTap());
+    // Leaving the page must not leave a live microphone behind.
+    pageHideHandler = () => callLauncher?.end();
+    window.addEventListener('pagehide', pageHideHandler);
   }
 
   // MMX-1373: session state, not a conversation event. Detached until needed,
@@ -485,6 +484,7 @@ async function init(): Promise<void> {
   const destroy = (): void => {
     document.removeEventListener('mousedown', onDocumentMouseDown);
     callLauncher?.end();
+    if (pageHideHandler) window.removeEventListener('pagehide', pageHideHandler);
     for (const handle of mountedAttractors) {
       try {
         handle.cleanup();
@@ -910,7 +910,7 @@ async function init(): Promise<void> {
   }
 
   function handleRefresh(): void {
-    if (isFormShowing) return;
+    if (isFormShowing || callLauncher?.active) return;
 
     const msgs = sessionStore.getMessages();
     const wasHandover = msgs.some((m) => m.isSystemNotification && m.notificationType === 'joined');
@@ -930,7 +930,7 @@ async function init(): Promise<void> {
   }
 
   function handleClearSession(): void {
-    if (isFormShowing) return;
+    if (isFormShowing || callLauncher?.active) return;
     resetSession();
   }
 

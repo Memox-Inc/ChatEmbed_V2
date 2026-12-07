@@ -10,13 +10,15 @@ export const CALL_TEXT = {
   calling: 'Calling…',
   failHead: "Couldn't start the call",
   failLine: 'Please try again.',
+  unavailableHead: 'Calls are not available right now',
+  unavailableLine: 'You can keep chatting here.',
   back: 'Back to chat',
   retry: 'Try again',
   aria: (businessName: string): string => `Call ${businessName}`,
 };
 
-/** A 4404 (token) failure this quick after starting is retried once with a fresh init. */
-const SILENT_RETRY_WITHIN_MS = 2000;
+/** Close code 4404 means the call token was rejected: retried once with a fresh init. */
+const TOKEN_REJECTED_CODE = 4404;
 
 export interface CallLauncherOptions {
   embedId: string;
@@ -25,31 +27,49 @@ export interface CallLauncherOptions {
   /** The chat script's own URL (see index.ts); null if it could not be found. */
   scriptSrc: string | null;
   callBtn: HTMLElement;
-  /** Where the call screen goes (inserted before this node, inside its parent). */
+  /** The panel root. It gets `mcx-widget--calling` while a call is on screen (CSS hides the chat). */
+  widget: HTMLElement;
+  /** Where the call screen goes (inserted before this node, inside the widget). */
   anchor: HTMLElement;
-  /** Chat surfaces hidden (not removed) while a call is on screen. */
-  hideWhileCalling(): Array<HTMLElement | null | undefined>;
+  /** Refresh / clear-session buttons are disabled for the length of a call. */
+  setBusy(busy: boolean): void;
   postEvent(name: VoiceEventName, props: Record<string, unknown>): void;
 }
 
 export interface CallLauncher {
+  /** True from the tap until the call screen closes. */
+  readonly active: boolean;
   /** The call button's click handler. */
   onTap(): void;
   /** End any call and restore the chat (panel closed, widget destroyed). */
   end(): void;
 }
 
-function unlockAudio(): AudioContext | null {
+/**
+ * The context the call will really use, created and resumed here, synchronously
+ * inside the tap (the only place a gesture is guaranteed). 16 kHz as the
+ * capture path wants; some browsers refuse the option, so fall back to default.
+ */
+function createCallContext(): AudioContext | null {
+  const C: typeof AudioContext | undefined =
+    window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!C) return null;
+  let ctx: AudioContext;
   try {
-    const C: typeof AudioContext | undefined =
-      window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!C) return null;
-    const ctx = new C();
-    void ctx.resume?.();
-    return ctx;
+    ctx = new C({ sampleRate: 16000 });
   } catch {
-    return null;
+    try {
+      ctx = new C();
+    } catch {
+      return null;
+    }
   }
+  try {
+    void ctx.resume?.()?.catch?.(() => undefined);
+  } catch {
+    /* judged later by the voice bundle */
+  }
+  return ctx;
 }
 
 export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
@@ -57,13 +77,13 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
   let seq = 0;
   let host: HTMLDivElement | null = null;
   let handle: CallHandle | null = null;
-  let unlock: AudioContext | null = null;
-  let hidden: Array<[HTMLElement, string]> = [];
+  let audioCtx: AudioContext | null = null;
   let startedAt = 0;
+  let settled = false; // the voice bundle (or a failure screen) now owns what the visitor sees
 
-  function releaseUnlock(): void {
-    const c = unlock;
-    unlock = null;
+  function releaseAudio(): void {
+    const c = audioCtx;
+    audioCtx = null;
     try {
       void c?.close?.();
     } catch {
@@ -101,12 +121,8 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
     host.className = 'mcx-call-host';
     host.style.cssText = 'flex:1;min-height:0;display:flex;flex-direction:column';
     o.anchor.parentElement?.insertBefore(host, o.anchor);
-    hidden = [];
-    for (const el of o.hideWhileCalling()) {
-      if (!el) continue;
-      hidden.push([el, el.style.display]);
-      el.style.display = 'none';
-    }
+    o.widget.classList.add('mcx-widget--calling');
+    o.setBusy(true);
   }
 
   function close(restoreFocus: boolean): void {
@@ -120,18 +136,26 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
     } catch {
       /* noop */
     }
+    if (!settled && h === null) {
+      o.postEvent('voice_call_failed', { reason: 'cancelled', ms: Date.now() - startedAt });
+    }
     host?.remove();
     host = null;
-    for (const [el, display] of hidden) el.style.display = display;
-    hidden = [];
-    releaseUnlock();
+    o.widget.classList.remove('mcx-widget--calling');
+    o.setBusy(false);
+    releaseAudio();
     if (restoreFocus) o.callBtn.focus();
   }
 
-  function fail(): void {
-    releaseUnlock();
-    o.postEvent('voice_call_failed', { reason: 'load-failed', ms: Date.now() - startedAt });
-    const box = shell(CALL_TEXT.failHead, CALL_TEXT.failLine);
+  function fail(kind: 'load-failed' | 'unavailable'): void {
+    settled = true;
+    releaseAudio();
+    o.postEvent('voice_call_failed', { reason: kind, ms: Date.now() - startedAt });
+    const unavailable = kind === 'unavailable';
+    const box = shell(
+      unavailable ? CALL_TEXT.unavailableHead : CALL_TEXT.failHead,
+      unavailable ? CALL_TEXT.unavailableLine : CALL_TEXT.failLine,
+    );
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:8px;margin-top:8px';
     for (const [label, fn] of [
@@ -161,15 +185,17 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
     try {
       [init, mod] = await Promise.all([initP, modP]);
     } catch {
-      if (id === seq) fail();
+      if (id === seq) fail('load-failed');
       return;
     }
     if (id !== seq) return;
-    if (!init || !init.widget) return fail();
+    if (!init || init.widget !== true) return fail('unavailable');
     host?.replaceChildren();
+    settled = true;
     try {
       handle = mod.startCall({
         container: host as HTMLElement,
+        audioContext: audioCtx ?? undefined,
         init,
         businessName: o.businessName,
         onClose: () => close(true),
@@ -180,18 +206,23 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
         onEvent: (name, props) => {
           if (
             name === 'voice_call_failed' &&
-            props.reason === 'unavailable' &&
-            attempt === 1 &&
-            typeof props.ms === 'number' &&
-            props.ms < SILENT_RETRY_WITHIN_MS
+            props.code === TOKEN_REJECTED_CODE &&
+            attempt === 1
           ) {
-            // Swallow and retry once, before the browser paints the error.
+            // Only a rejected token is retried (once, with a fresh init, before
+            // the browser paints the error). Every other failure shows its copy.
             queueMicrotask(() => {
               if (id !== seq) return;
               const h = handle;
               handle = null;
               h?.end();
               const next = ++seq;
+              settled = false;
+              // The same context is reused; replace it only if the session closed it.
+              if (!audioCtx || audioCtx.state === 'closed') {
+                releaseAudio();
+                audioCtx = createCallContext();
+              }
               setShell(shell(CALL_TEXT.calling));
               void run(next, 2);
             });
@@ -201,9 +232,8 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
         },
       });
     } catch {
-      return fail();
+      return fail('load-failed');
     }
-    releaseUnlock();
   }
 
   /** Starts (or restarts) a call. Everything before the first await is synchronous in the tap. */
@@ -211,14 +241,18 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
     const id = ++seq;
     active = true;
     startedAt = Date.now();
-    releaseUnlock();
-    unlock = unlockAudio(); // keeps the tap's audio permission alive across the awaits below
+    settled = false;
+    releaseAudio();
+    audioCtx = createCallContext(); // the call's real context, made and resumed inside the tap
     mount();
     setShell(shell(CALL_TEXT.calling));
     void run(id, 1);
   }
 
   return {
+    get active() {
+      return active;
+    },
     onTap() {
       if (active) return;
       begin();
