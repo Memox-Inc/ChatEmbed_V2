@@ -44,6 +44,11 @@ jobs:
           echo "bundle_gzip=${GZIP}" >> $GITHUB_OUTPUT
         id: size
 
+      # MMX-1807: the chat bundle may grow at most 5 KB gzip over size-baseline.json; voice code
+      # belongs in dist/chat-embed-voice.js, which loads only after a call tap.
+      - name: Check chat bundle size budget
+        run: npm run size
+
       - name: Update active version
         if: ${{ inputs.set_active }}
         run: |
@@ -53,7 +58,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f dist/chat-embed.js package.json latest.json
+          git add -f dist/chat-embed.js dist/chat-embed-voice.js package.json latest.json
           git commit -m "release: v${{ inputs.version }}"
           git tag "v${{ inputs.version }}"
           git push
@@ -87,6 +92,10 @@ jobs:
           curl -fsSL "https://purge.jsdelivr.net/gh/Memox-Inc/ChatEmbed_V2" | head -c 300; echo
           # 2a) `@v3` ambiguous pin — every dashboard-generated snippet uses this.
           curl -fsSL "https://purge.jsdelivr.net/gh/Memox-Inc/ChatEmbed_V2@v3/dist/chat-embed.js" | head -c 300; echo
+          # 2a') MMX-1807: the voice bundle, loaded from the same folder as the chat bundle.
+          curl -fsSL "https://purge.jsdelivr.net/gh/Memox-Inc/ChatEmbed_V2@v3/dist/chat-embed-voice.js" | head -c 300; echo
+          curl -fsSL "https://purge.jsdelivr.net/gh/Memox-Inc/ChatEmbed_V2@latest/dist/chat-embed-voice.js" | head -c 300; echo
+          curl -fsSL "https://purge.jsdelivr.net/gh/Memox-Inc/ChatEmbed_V2@v${{ inputs.version }}/dist/chat-embed-voice.js" | head -c 300; echo
           # 2b) `latest.json` so any consumer reading it gets the fresh active-version pointer.
           curl -fsSL "https://purge.jsdelivr.net/gh/Memox-Inc/ChatEmbed_V2/latest.json" | head -c 300; echo
           # 2c) `@latest` semver pin — anyone using this should pick up the new tag immediately.

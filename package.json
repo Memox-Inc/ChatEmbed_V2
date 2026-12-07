@@ -10,6 +10,7 @@
     "build:v1-legacy": "terser chat-embed.js --compress --mangle -o chat-embed-min.js",
     "preview": "vite preview",
     "test": "vitest run",
+    "size": "node scripts/check-size.mjs",
     "test:watch": "vitest"
   },
   "dependencies": {
