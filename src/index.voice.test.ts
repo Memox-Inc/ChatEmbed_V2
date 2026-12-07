@@ -442,8 +442,8 @@ describe('races and page hide', () => {
   });
 });
 
-describe('lead form and state changes during a call', () => {
-  it('a showing lead form is hidden by the calling class and intact afterwards; list display is never touched', async () => {
+describe('lead capture comes before a call', () => {
+  async function bootWithLeadCapture() {
     vi.resetModules();
     (window as any).__simpleChatEmbedLeadCaptured = false;
     m.fetchInitConfig.mockResolvedValue({ title: 'Acme', voiceInit: PAGE_INIT });
@@ -451,19 +451,35 @@ describe('lead form and state changes during a call', () => {
     await import('./index');
     await flush();
     root = document.getElementById('memox-chat-embed-host')!.shadowRoot!;
-    const widget = root.querySelector('.mcx-widget')!;
-    const form = Array.from(widget.children).find((c) => c.className.includes('mcx-lead'))!;
-    expect(form, Array.from(widget.children).map((c) => c.className).join('|')).toBeDefined();
-    const before = messages().style.display;
-    callBtn()!.click();
+  }
+
+  it('lead capture on and no details given: the call button is hidden and a click on it starts nothing', async () => {
+    await bootWithLeadCapture();
+    const btn = callBtn()!;
+    expect(btn.style.display).toBe('none');
+    btn.click();
     await flush();
-    expect(widget.classList.contains('mcx-widget--calling')).toBe(true);
-    expect(form.isConnected).toBe(true);
-    // refresh/clear-session cannot be triggered mid-call
-    (root.querySelector('.mcx-header-btn[title="Clear chat history"]') as HTMLElement).click();
-    m.startCall.mock.calls[0][0].onClose();
-    expect(widget.classList.contains('mcx-widget--calling')).toBe(false);
-    expect(form.isConnected).toBe(true);
-    expect(messages().style.display).toBe(before);
+    expect(m.fetchVoiceInit).not.toHaveBeenCalled();
+    expect(m.loadVoiceModule).not.toHaveBeenCalled();
+    expect(m.startCall).not.toHaveBeenCalled();
+    expect(root.querySelector('.mcx-widget')!.classList.contains('mcx-widget--calling')).toBe(false);
+  });
+
+  it('lead capture on and the visitor gave their details on an earlier visit: the button shows and a call starts', async () => {
+    localStorage.setItem(
+      'simple-chat-session',
+      JSON.stringify({ chatID: 'c-1', visitorInfo: { id: 7, name: 'Sara' }, timestamp: new Date().toISOString() }),
+    );
+    await bootWithLeadCapture();
+    const btn = callBtn()!;
+    expect(btn.style.display).toBe('');
+    btn.click();
+    await flush();
+    expect(m.startCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('lead capture off: the button shows without any details', async () => {
+    await boot({ voiceInit: PAGE_INIT });
+    expect(callBtn()!.style.display).toBe('');
   });
 });
