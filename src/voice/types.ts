@@ -31,6 +31,8 @@ export interface AudioIn {
 }
 
 export interface AudioOut {
+  /** Create and resume the output context. Call inside the visitor's tap (autoplay rule). */
+  prime(): void;
   play(pcm16: ArrayBuffer, sampleRate: number): void;
   flush(): void;
   stop(): void;
