@@ -43,6 +43,8 @@ export interface StartCallOptions {
   init: VoiceInit;
   businessName: string;
   onClose(): void;
+  /** "Call again" / "Try again": the host starts a new call (each call needs a fresh init). */
+  onRetry(): void;
   onEvent(name: VoiceEventName, props: Record<string, unknown>): void;
 }
 
