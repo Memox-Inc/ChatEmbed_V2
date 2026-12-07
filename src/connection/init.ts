@@ -154,6 +154,9 @@ export async function fetchInitConfig(
     if (Array.isArray(data.experiments) && data.experiments.length > 0) {
       runtime.experiments = data.experiments as ExperimentAssignment[];
     }
+    // The voice block is only kept when the hub sent one, so other callers see no new key.
+    const voiceInit = parseVoiceInit(data);
+    if (voiceInit) runtime.voiceInit = voiceInit;
     return { ...runtime, ...normalizeServerConfig(data.config || {}) };
   } catch (e) {
     // Normalize everything into EmbedInitError so callers have one shape to

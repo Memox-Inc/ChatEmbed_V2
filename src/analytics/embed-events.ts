@@ -2,7 +2,12 @@
 // blocks the widget. Mirrors the PostHog capture call's resilience —
 // any failure is swallowed.
 
-export type EmbedEventType = 'chat_opened' | 'form_submitted';
+export type EmbedEventType =
+  | 'chat_opened'
+  | 'form_submitted'
+  | 'voice_call_started'
+  | 'voice_call_ended'
+  | 'voice_call_failed';
 
 export interface PostEmbedEventOptions {
   baseUrl: string;

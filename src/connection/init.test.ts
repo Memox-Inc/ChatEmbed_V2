@@ -36,6 +36,17 @@ describe('fetchInitConfig', () => {
     expect(fetchMock.mock.calls[0][0]).toContain('/embed/init');
   });
 
+  it('keeps the parsed voice block as voiceInit only when the hub sent one', async () => {
+    const body = (extra: object) => new Response(JSON.stringify({ config: {}, ...extra }), { status: 200 });
+    fetchMock.mockResolvedValueOnce(
+      body({ voice: { voice_ws_url: 'wss://h/ws', max_call_seconds: 60, widget: true, recorded: true } }),
+    );
+    const withVoice = await fetchInitConfig('emb', 'https://h');
+    expect(withVoice.voiceInit).toEqual({ wsUrl: 'wss://h/ws', maxCallSeconds: 60, widget: true, recorded: true });
+    fetchMock.mockResolvedValueOnce(body({}));
+    expect('voiceInit' in (await fetchInitConfig('emb', 'https://h'))).toBe(false);
+  });
+
   it('returns empty object if no embedId', async () => {
     const result = await fetchInitConfig(null, 'https://api.memox.io');
     expect(result).toEqual({});

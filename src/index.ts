@@ -33,6 +33,8 @@ import * as analytics from './analytics/posthog';
 import { postEmbedEvent } from './analytics/embed-events';
 import { getOrCreateDistinctId } from './utils/distinct-id';
 import { EmbedInitError, fetchInitConfig, normalizeServerConfig } from './connection/init';
+import { shouldShowCallButton } from './voice/gate';
+import { createCallLauncher, CALL_TEXT, type CallLauncher } from './ui/call-launcher';
 import { describeInitFailure, renderInitErrorPanel } from './ui/init-error-panel';
 import { applyTheme } from './ui/theme-vars';
 import { startEmbedConfigListener } from './connection/embed-config-listener';
@@ -91,6 +93,13 @@ function applyMobileOverrides(config: ChatEmbedConfig): void {
   merge();
   mql.addEventListener('change', merge);
 }
+
+// The chat script's own URL, read while it executes (document.currentScript is
+// only set then). The voice bundle is fetched from the same folder on first tap.
+const CHAT_SCRIPT_SRC: string | null =
+  (document.currentScript as HTMLScriptElement | null)?.src ||
+  document.querySelector<HTMLScriptElement>('script[src*="chat-embed"]')?.src ||
+  null;
 
 declare global {
   interface Window {
@@ -335,6 +344,41 @@ async function init(): Promise<void> {
   widget.appendChild(poweredBy);
   root.appendChild(widget);
 
+  // Voice call button. Mounted only when the hub enabled it for this embed and
+  // the browser can do it; otherwise the DOM and network are exactly as before.
+  const businessName = config.title || 'Chat';
+  let callLauncher: CallLauncher | null = null;
+  if (
+    shouldShowCallButton({
+      voice: config.voiceInit ?? null,
+      option: config.voice,
+      isSecureContext: window.isSecureContext === true,
+      hasGetUserMedia: typeof navigator.mediaDevices?.getUserMedia === 'function',
+      hasAudioContext: !!(window.AudioContext ?? (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext),
+    })
+  ) {
+    headerRefs.showCallBtn(CALL_TEXT.aria(businessName));
+    callLauncher = createCallLauncher({
+      embedId: config.embedId ?? '',
+      apiBase,
+      businessName,
+      scriptSrc: CHAT_SCRIPT_SRC,
+      callBtn: headerRefs.callBtn,
+      anchor: messagesEl,
+      hideWhileCalling: () => [messagesEl, scrollBtn, quickQuestionsEl, inputBar.container],
+      postEvent: (name, props) => {
+        void postEmbedEvent({
+          baseUrl: config.baseUrl ?? '',
+          embedId: config.embedId ?? '',
+          eventType: name,
+          distinctId: getOrCreateDistinctId(),
+          metadata: props,
+        });
+      },
+    });
+    headerRefs.callBtn.addEventListener('click', () => callLauncher?.onTap());
+  }
+
   // MMX-1373: session state, not a conversation event. Detached until needed,
   // then mounted directly above the input — so it cannot scroll away, and a
   // reload of the message list cannot re-render it away.
@@ -440,6 +484,7 @@ async function init(): Promise<void> {
   // the DOM. Safe to call multiple times.
   const destroy = (): void => {
     document.removeEventListener('mousedown', onDocumentMouseDown);
+    callLauncher?.end();
     for (const handle of mountedAttractors) {
       try {
         handle.cleanup();
@@ -891,6 +936,7 @@ async function init(): Promise<void> {
 
   function handleClose(): void {
     if (config.mode === 'inline') return;
+    callLauncher?.end();
     chatOpen = false;
     if (launcher) launcher.classList.remove('mcx-launcher--open');
     widget.classList.remove('mcx-widget--open');
