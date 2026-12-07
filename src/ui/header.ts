@@ -7,6 +7,7 @@ export interface HeaderRefs {
   closeBtn: HTMLButtonElement;
   /** Phone button. Detached (not in the DOM) until showCallBtn() mounts it. */
   callBtn: HTMLButtonElement;
+  setCallBtnHidden: (hidden: boolean) => void;
   showCallBtn: (ariaLabel: string) => void;
   setButtonsDisabled: (disabled: boolean) => void;
 }
@@ -101,6 +102,10 @@ export function createHeader(
     callBtn.title = ariaLabel;
     actions.insertBefore(callBtn, closeBtn);
   }
+  // MMX-1807: hidden while a lead form is still owed, so a visitor cannot call around lead capture.
+  function setCallBtnHidden(hidden: boolean): void {
+    callBtn.style.display = hidden ? 'none' : '';
+  }
 
   actions.appendChild(refreshBtn);
   actions.appendChild(clearSessionBtn);
@@ -112,7 +117,7 @@ export function createHeader(
     clearSessionBtn.classList.toggle('mcx-header-btn--disabled', disabled);
   }
 
-  return { header, refreshBtn, clearSessionBtn, closeBtn, callBtn, showCallBtn, setButtonsDisabled };
+  return { header, refreshBtn, clearSessionBtn, closeBtn, callBtn, showCallBtn, setCallBtnHidden, setButtonsDisabled };
 }
 
 function createHeaderBtn(svgHtml: string, title: string): HTMLButtonElement {

@@ -348,6 +348,15 @@ async function init(): Promise<void> {
   // the browser can do it; otherwise the DOM and network are exactly as before.
   const businessName = config.title || 'Chat';
   let callLauncher: CallLauncher | null = null;
+  // MMX-1807: with lead capture on, no call until the visitor has given their details (a stored
+  // session from an earlier visit counts). The button is hidden, and a tap is ignored as well.
+  const callOwesLead = (): boolean => leadCapture && !(visitorInfo || sessionStore.getSession()?.visitorInfo);
+  function syncCallBtn(): void {
+    if (!callLauncher) return;
+    const owes = callOwesLead();
+    headerRefs.setCallBtnHidden(owes);
+    if (owes) callLauncher.end();
+  }
   let pageHideHandler: (() => void) | null = null;
   if (
     shouldShowCallButton({
@@ -372,7 +381,11 @@ async function init(): Promise<void> {
       // /embed/events/ endpoint rejects event names it does not know.
       postEvent: (name, props) => analytics.capture(name, props),
     });
-    headerRefs.callBtn.addEventListener('click', () => callLauncher?.onTap());
+    headerRefs.callBtn.addEventListener('click', () => {
+      if (callOwesLead()) return;
+      callLauncher?.onTap();
+    });
+    syncCallBtn();
     // Leaving the page must not leave a live microphone behind.
     pageHideHandler = () => callLauncher?.end();
     window.addEventListener('pagehide', pageHideHandler);
@@ -612,6 +625,7 @@ async function init(): Promise<void> {
     if (session?.chatID && session?.visitorInfo) {
       chatID = session.chatID;
       visitorInfo = session.visitorInfo;
+      syncCallBtn();
 
       // Only validate sessions that have actually been used (i.e. the
       // visitor has exchanged messages — not just the auto-pushed
@@ -632,6 +646,7 @@ async function init(): Promise<void> {
           sessionStore.clearAll();
           chatID = null;
           visitorInfo = null;
+          syncCallBtn();
         }
       }
     }
@@ -985,6 +1000,7 @@ async function init(): Promise<void> {
             showSessionClosedNotification('This chat session has been closed.');
           } else if (result === 'orphaned') {
             sessionStore.clearAll();
+            syncCallBtn();
           }
         });
       }
@@ -1013,6 +1029,7 @@ async function init(): Promise<void> {
     visitorInfo = null;
     chatID = null;
     ws.close();
+    syncCallBtn();
     inputBar.setDisabled(false);
     messagesEl.innerHTML = '';
     renderedCount = 0;
@@ -1086,6 +1103,7 @@ async function init(): Promise<void> {
           Object.keys(customFields).length > 0 ? customFields : undefined,
         );
         sessionStore.updateSession({ visitorInfo });
+        syncCallBtn();
         void postEmbedEvent({
           baseUrl: config.baseUrl ?? '',
           embedId: config.embedId ?? '',
