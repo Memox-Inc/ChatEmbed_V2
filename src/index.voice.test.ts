@@ -516,6 +516,26 @@ describe('MemoxChatWidget.startCall and message-sent (MMX-1824)', () => {
     expect(w2.startCall()).toBe(false);
   });
 
+  it('startCall opens a closed floating panel before the call starts', async () => {
+    await boot({ voiceInit: PAGE_INIT });
+    const widget = root.querySelector<HTMLElement>('.mcx-widget')!;
+    expect(widget.classList.contains('mcx-widget--open')).toBe(false);
+    expect((window as any).MemoxChatWidget.startCall()).toBe(true);
+    await flush();
+    expect(widget.classList.contains('mcx-widget--open')).toBe(true);
+    expect(m.startCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('startCall returns false while a call is already starting or live', async () => {
+    await boot({ voiceInit: PAGE_INIT });
+    const w = (window as any).MemoxChatWidget;
+    expect(w.startCall()).toBe(true);
+    expect(w.startCall()).toBe(false);
+    await flush();
+    expect(w.startCall()).toBe(false);
+    expect(m.startCall).toHaveBeenCalledTimes(1);
+  });
+
   it('message-sent fires once, for the first visitor message only', async () => {
     const fired = vi.fn();
     window.addEventListener('memox-chat:message-sent', fired);

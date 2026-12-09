@@ -117,6 +117,10 @@ declare global {
     toggleChat?: () => void;
     MemoxChatWidget?: {
       destroy: () => void;
+      /** MMX-1824: start the voice call, as a tap on the header call button does. Call it synchronously
+       *  inside the host page's own click handler (iOS needs the gesture for audio and the mic). Opens a
+       *  closed floating panel first. Returns false, doing nothing, when the widget is destroyed, has no
+       *  call button, owes the lead form, or a call is already starting or live. */
       startCall: () => boolean;
     };
   }
@@ -529,7 +533,8 @@ async function init(): Promise<void> {
   // MMX-1824: lets the host page start the voice call from its own button. Same gate as the
   // header button: not mounted, hidden until the lead form is filled, or disabled means no call.
   const startCall = (): boolean => {
-    if (destroyed || !callLauncher || callOwesLead() || headerRefs.callBtn.disabled) return false;
+    if (destroyed || !callLauncher || callOwesLead() || callLauncher.active || headerRefs.callBtn.disabled) return false;
+    if (config.mode !== 'inline' && !chatOpen) handleToggle();
     headerRefs.callBtn.click();
     return true;
   };
