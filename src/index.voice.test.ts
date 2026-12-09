@@ -483,3 +483,55 @@ describe('lead capture comes before a call', () => {
     expect(callBtn()!.style.display).toBe('');
   });
 });
+
+describe('MemoxChatWidget.startCall and message-sent (MMX-1824)', () => {
+  it('startCall returns false without voice', async () => {
+    await boot();
+    expect((window as any).MemoxChatWidget.startCall()).toBe(false);
+    expect(m.startCall).not.toHaveBeenCalled();
+  });
+
+  it('startCall starts the same flow as the call button', async () => {
+    await boot({ voiceInit: PAGE_INIT });
+    expect((window as any).MemoxChatWidget.startCall()).toBe(true);
+    await flush();
+    expect(m.startCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('startCall returns false while the lead form is owed, and after destroy', async () => {
+    (window as any).__simpleChatEmbedLeadCaptured = false;
+    vi.resetModules();
+    m.fetchInitConfig.mockResolvedValue({ title: 'Acme', voiceInit: PAGE_INIT });
+    (window as any).MemoxChatConfig = { embedId: 'emb_test', apiBase: 'https://hub.test', leadCapture: true };
+    await import('./index');
+    await flush();
+    const w = (window as any).MemoxChatWidget;
+    expect(w.startCall()).toBe(false);
+    await flush();
+    expect(m.startCall).not.toHaveBeenCalled();
+
+    await boot({ voiceInit: PAGE_INIT });
+    const w2 = (window as any).MemoxChatWidget;
+    w2.destroy();
+    expect(w2.startCall()).toBe(false);
+  });
+
+  it('message-sent fires once, for the first visitor message only', async () => {
+    const fired = vi.fn();
+    window.addEventListener('memox-chat:message-sent', fired);
+    await boot();
+    const input = root.querySelector<HTMLTextAreaElement | HTMLInputElement>('textarea, input[type="text"]')!;
+    const send = (t: string) => {
+      input.value = t;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    };
+    send('   ');
+    expect(fired).not.toHaveBeenCalled();
+    send('hello');
+    expect(fired).toHaveBeenCalledTimes(1);
+    send('again');
+    expect(fired).toHaveBeenCalledTimes(1);
+    window.removeEventListener('memox-chat:message-sent', fired);
+  });
+});

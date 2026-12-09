@@ -46,6 +46,9 @@ import type { MobileLauncherConfig } from './config/types';
 // so every downstream consumer (launcher.ts, attractor mounters, theme-vars)
 // sees the merged config without knowing about mobile at all.
 
+// MMX-1824: reset only by a full page load, so a widget rebuilt in the same page stays quiet.
+let messageSentNotified = false;
+
 const MOBILE_BREAKPOINT = '(max-width: 767px)';
 
 /**
@@ -112,6 +115,7 @@ declare global {
     toggleChat?: () => void;
     MemoxChatWidget?: {
       destroy: () => void;
+      startCall: () => boolean;
     };
   }
 }
@@ -494,7 +498,9 @@ async function init(): Promise<void> {
   // instance whose stray WS frames raced a freshly booted instance on the
   // shared localStorage message array), and detaches the shadow host from
   // the DOM. Safe to call multiple times.
+  let destroyed = false;
   const destroy = (): void => {
+    destroyed = true;
     document.removeEventListener('mousedown', onDocumentMouseDown);
     callLauncher?.end();
     if (pageHideHandler) window.removeEventListener('pagehide', pageHideHandler);
@@ -518,7 +524,14 @@ async function init(): Promise<void> {
     }
     host.remove();
   };
-  window.MemoxChatWidget = { destroy };
+  // MMX-1824: lets the host page start the voice call from its own button. Same gate as the
+  // header button: not mounted, hidden until the lead form is filled, or disabled means no call.
+  const startCall = (): boolean => {
+    if (destroyed || !callLauncher || callOwesLead() || headerRefs.callBtn.disabled) return false;
+    headerRefs.callBtn.click();
+    return true;
+  };
+  window.MemoxChatWidget = { destroy, startCall };
 
   // --- Core functions ---
 
@@ -826,11 +839,19 @@ async function init(): Promise<void> {
     }
   }
 
+  // MMX-1824: tell the host page about the first visitor message of this page load.
+  function notifyMessageSent(): void {
+    if (messageSentNotified) return;
+    messageSentNotified = true;
+    window.dispatchEvent(new CustomEvent('memox-chat:message-sent'));
+  }
+
   function handleSend(text: string): void {
     if (!text.trim()) return;
     if (isBotResponding) return;
 
     saveMessage(text, 'user');
+    notifyMessageSent();
 
     // Typing indicator (only when no handover)
     if (!isHandoverActive) {
