@@ -46,7 +46,9 @@ import type { MobileLauncherConfig } from './config/types';
 // so every downstream consumer (launcher.ts, attractor mounters, theme-vars)
 // sees the merged config without knowing about mobile at all.
 
-// MMX-1824: reset only by a full page load, so a widget rebuilt in the same page stays quiet.
+// MMX-1824: once per run of this script. The flag lives in the module scope of the IIFE, so a host page that
+// injects the script again (the Memox site cache-busts its script on every boot) starts a fresh flag and the
+// rebuilt widget can send the event again. A host that needs "once per page" de-duplicates on its side.
 let messageSentNotified = false;
 
 const MOBILE_BREAKPOINT = '(max-width: 767px)';
@@ -839,7 +841,7 @@ async function init(): Promise<void> {
     }
   }
 
-  // MMX-1824: tell the host page about the first visitor message of this page load.
+  // MMX-1824: tell the host page about the first visitor message since this script ran.
   function notifyMessageSent(): void {
     if (messageSentNotified) return;
     messageSentNotified = true;
