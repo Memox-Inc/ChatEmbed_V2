@@ -421,6 +421,10 @@ export interface ChatEmbedConfig {
    * Default (absent/false): normal behaviour.
    */
   disableExperiments?: boolean;
+  /** Host-only option for a private preview. Suppresses widget telemetry, uses the
+   * origin alone for page context, and keeps functional chat, voice and lead capture.
+   * Serve sensitive host pages with Referrer-Policy: no-referrer for subresources. */
+  privatePreview?: boolean;
   /**
    * Launcher form-factor + attractor system. Snake_case matches the
    * /embed/init wire format so server-fetched values can be merged in

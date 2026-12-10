@@ -21,6 +21,7 @@ export const CALL_TEXT = {
 const TOKEN_REJECTED_CODE = 4404;
 
 export interface CallLauncherOptions {
+  privatePreview?: boolean;
   embedId: string;
   apiBase: string;
   businessName: string;
@@ -176,7 +177,7 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
 
   async function run(id: number, attempt: number): Promise<void> {
     // Both start inside the tap's task; init is ALWAYS fresh (a call token is single-use).
-    const initP = fetchVoiceInit(o.embedId, o.apiBase);
+    const initP = fetchVoiceInit(o.embedId, o.apiBase, o.privatePreview);
     const modP: Promise<VoiceModule> = o.scriptSrc
       ? loadVoiceModule(o.scriptSrc)
       : Promise.reject(new Error('chat script url unknown'));

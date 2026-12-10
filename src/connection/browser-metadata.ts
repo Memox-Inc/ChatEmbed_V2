@@ -1,13 +1,20 @@
 import type { BrowserMetadata } from '../config/types';
 import { getOrCreateDistinctId } from '../utils/distinct-id';
 
-export function collectBrowserMetadata(): BrowserMetadata {
+export function pageContext(privatePreview = false) {
+  return privatePreview
+    ? { url: location.origin, title: '', referrer: '' }
+    : { url: location.href, title: document.title, referrer: document.referrer };
+}
+
+export function collectBrowserMetadata(privatePreview = false): BrowserMetadata {
+  const page = pageContext(privatePreview);
   return {
     userAgent: navigator.userAgent,
     platform: navigator.platform,
     language: navigator.language,
-    referrer: document.referrer || 'direct',
-    url: window.location.href,
+    referrer: page.referrer || 'direct',
+    url: page.url,
     timestamp: new Date().toISOString(),
     screenResolution: `${window.screen.width}x${window.screen.height}`,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
