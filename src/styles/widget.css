@@ -830,6 +830,11 @@
   flex-shrink: 0;
 }
 .mcx-quick-questions::-webkit-scrollbar { display: none; }
+/* MMX-1839: the row right above the message box. */
+.mcx-quick-questions--above-input {
+  padding: 8px 14px 4px;
+}
+.mcx-widget--chips-above .mcx-scroll-btn { bottom: 124px; }
 .mcx-qr {
   padding: 6px 13px;
   border-radius: 18px;
