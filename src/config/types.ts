@@ -352,6 +352,13 @@ export interface ChatEmbedConfig {
    * if none of those resolve.
    */
   parentSelector?: string;
+  /** Text shown in the empty message box. Blank or absent: "Type your message...". */
+  inputPlaceholder?: string;
+  /**
+   * ``inline`` mode only: focus the message box once the chat shows, without scrolling the page
+   * (``preventScroll``). Off by default; the host page decides (memox.io/try sets it on desktop only).
+   */
+  autoFocusInput?: boolean;
   /**
    * localStorage prefix. Defaults to ``simple-chat``. Set this to a
    * unique string per embed instance when more than one chat widget
