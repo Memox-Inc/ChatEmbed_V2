@@ -322,7 +322,7 @@ async function init(): Promise<void> {
   const { messagesEl, scrollToBottom, forceScrollToBottom, checkScrollPosition, scrollBtn } = createMessageList();
   const streamingRenderer = new StreamingRenderer(messagesEl, theme.botText);
 
-  const inputBar = createInputBar(handleSend);
+  const inputBar = createInputBar(handleSend, config.inputPlaceholder);
 
   let quickQuestionsEl: HTMLDivElement | null = null;
   if (config.quickQuestions && config.quickQuestions.length > 0) {
@@ -1279,6 +1279,9 @@ async function init(): Promise<void> {
   }
 
   maybeShowLeadCapture();
+  if (config.mode === 'inline' && config.autoFocusInput && !inputBar.textarea.disabled) {
+    inputBar.textarea.focus({ preventScroll: true });
+  }
   setTimeout(checkAndAutoConnect, 100);
   analytics.capture('chat_widget_loaded');
 

@@ -8,13 +8,13 @@ export interface InputBarRefs {
   setValue: (text: string) => void;
 }
 
-export function createInputBar(onSend: (text: string) => void): InputBarRefs {
+export function createInputBar(onSend: (text: string) => void, placeholder?: string): InputBarRefs {
   const container = document.createElement('div');
   container.className = 'mcx-input-area';
 
   const textarea = document.createElement('textarea');
   textarea.className = 'mcx-textarea';
-  textarea.placeholder = 'Type your message...';
+  textarea.placeholder = placeholder?.trim() || 'Type your message...';
   textarea.rows = 1;
 
   const sendBtn = document.createElement('button');
