@@ -1279,7 +1279,13 @@ async function init(): Promise<void> {
   }
 
   maybeShowLeadCapture();
-  if (config.mode === 'inline' && config.autoFocusInput && !inputBar.textarea.disabled) {
+  // Focus only while nothing on the page holds it: init can take seconds, and the visitor may be typing elsewhere.
+  if (
+    config.mode === 'inline' &&
+    config.autoFocusInput &&
+    !inputBar.textarea.disabled &&
+    (document.activeElement === null || document.activeElement === document.body)
+  ) {
     inputBar.textarea.focus({ preventScroll: true });
   }
   setTimeout(checkAndAutoConnect, 100);

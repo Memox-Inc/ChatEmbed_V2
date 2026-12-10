@@ -64,8 +64,14 @@ describe('input options: inputPlaceholder and autoFocusInput (MMX-1839)', () => 
     vi.resetModules();
   });
 
+  // Only the focus spy is restored: restoreAllMocks would also wipe the module mocks above.
+  let focusSpy: { mockRestore(): void } | undefined;
+  const spyFocus = () => (focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, 'focus'));
+
   afterEach(() => {
     vi.clearAllMocks();
+    focusSpy?.mockRestore();
+    focusSpy = undefined;
   });
 
   async function boot(extra: Record<string, unknown>): Promise<ShadowRoot> {
@@ -82,12 +88,12 @@ describe('input options: inputPlaceholder and autoFocusInput (MMX-1839)', () => 
     await import('./index');
     await Promise.resolve();
     await Promise.resolve();
-    const host = target.querySelector('#memox-chat-embed-host') as HTMLElement;
+    const host = document.querySelector('#memox-chat-embed-host') as HTMLElement;
     return host.shadowRoot as ShadowRoot;
   }
 
   it('uses the page\'s placeholder and focuses the input without scrolling the page', async () => {
-    const focus = vi.spyOn(HTMLTextAreaElement.prototype, 'focus');
+    const focus = spyFocus();
     const root = await boot({ inputPlaceholder: 'Start chatting with your assistant...', autoFocusInput: true });
     const textarea = root.querySelector('textarea.mcx-textarea') as HTMLTextAreaElement;
     expect(textarea.placeholder).toBe('Start chatting with your assistant...');
@@ -106,5 +112,27 @@ describe('input options: inputPlaceholder and autoFocusInput (MMX-1839)', () => 
     const root = await boot({ inputPlaceholder: '   ' });
     const textarea = root.querySelector('textarea.mcx-textarea') as HTMLTextAreaElement;
     expect(textarea.placeholder).toBe('Type your message...');
+  });
+
+  it('falls back to the default placeholder when a snippet passes a non-string', async () => {
+    const root = await boot({ inputPlaceholder: 123 });
+    const textarea = root.querySelector('textarea.mcx-textarea') as HTMLTextAreaElement;
+    expect(textarea.placeholder).toBe('Type your message...');
+  });
+
+  it('does not take focus from a field the visitor is already in', async () => {
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    field.focus();
+    const focus = spyFocus();
+    await boot({ autoFocusInput: true });
+    expect(document.activeElement).toBe(field);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('never focuses in floating mode, even when asked', async () => {
+    const focus = spyFocus();
+    await boot({ mode: 'floating', autoFocusInput: true });
+    expect(focus).not.toHaveBeenCalled();
   });
 });

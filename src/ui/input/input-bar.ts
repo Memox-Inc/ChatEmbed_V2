@@ -14,7 +14,7 @@ export function createInputBar(onSend: (text: string) => void, placeholder?: str
 
   const textarea = document.createElement('textarea');
   textarea.className = 'mcx-textarea';
-  textarea.placeholder = placeholder?.trim() || 'Type your message...';
+  textarea.placeholder = (typeof placeholder === 'string' && placeholder.trim()) || 'Type your message...';
   textarea.rows = 1;
 
   const sendBtn = document.createElement('button');
