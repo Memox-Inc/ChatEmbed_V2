@@ -340,6 +340,12 @@ export interface ChatEmbedConfig {
   leadFormHelperText?: LeadFormHelperText;
   quickQuestions?: string[];
   quickQuestionsPermanent?: boolean;
+  /**
+   * Where the starter questions sit. ``'messages'`` (default): in the message list, under the
+   * messages. ``'above-input'``: their own row right above the message box (MMX-1839, the /try
+   * page of memox.io). Any other value is the default.
+   */
+  quickQuestionsPlacement?: 'messages' | 'above-input';
   position?: 'left' | 'right';
   ngrok?: boolean;
   isMobileDevice?: boolean;

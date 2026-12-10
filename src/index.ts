@@ -332,6 +332,10 @@ async function init(): Promise<void> {
       config.quickQuestionsPermanent !== false,
     );
   }
+  // MMX-1839: 'above-input' keeps the chips as the row above the message box (where they are mounted
+  // below); the default moves them into the message list on every render.
+  const chipsAboveInput = config.quickQuestionsPlacement === 'above-input';
+  if (quickQuestionsEl && chipsAboveInput) quickQuestionsEl.classList.add('mcx-quick-questions--above-input');
 
   const headerRefs = createHeader(
     config,
@@ -579,7 +583,7 @@ async function init(): Promise<void> {
     }
 
     // Remove quick questions temporarily (will re-append at end)
-    if (quickQuestionsEl && quickQuestionsEl.parentElement === messagesEl) {
+    if (quickQuestionsEl && !chipsAboveInput && quickQuestionsEl.parentElement === messagesEl) {
       messagesEl.removeChild(quickQuestionsEl);
     }
 
@@ -618,7 +622,7 @@ async function init(): Promise<void> {
 
     // Quick questions
     if (quickQuestionsEl) {
-      messagesEl.appendChild(quickQuestionsEl);
+      if (!chipsAboveInput) messagesEl.appendChild(quickQuestionsEl);
       if (config.quickQuestionsPermanent !== false) {
         quickQuestionsEl.style.display = 'flex';
       } else {
