@@ -116,4 +116,37 @@ describe('quickQuestionsPlacement (MMX-1839)', () => {
     const { chips, messages } = parts(root);
     expect(messages.contains(chips)).toBe(true);
   });
+
+  async function send(root: ShadowRoot, text: string): Promise<void> {
+    const textarea = root.querySelector('textarea.mcx-textarea') as HTMLTextAreaElement;
+    textarea.value = text;
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+  }
+
+  it('above-input: after a new message renders, the chips are still the row above the box', async () => {
+    const root = await boot({ quickQuestionsPlacement: 'above-input' });
+    await send(root, 'Hello');
+    const { chips, messages, input } = parts(root);
+    expect(messages.textContent).toContain('Hello');
+    expect(messages.contains(chips)).toBe(false);
+    expect(chips.nextElementSibling).toBe(input);
+  });
+
+  it('above-input, not permanent: the row hides once the conversation starts, and the scroll button drops back', async () => {
+    const root = await boot({ quickQuestionsPlacement: 'above-input', quickQuestionsPermanent: false });
+    const widget = root.querySelector('.mcx-widget') as HTMLElement;
+    const { chips } = parts(root);
+    expect(chips.style.display).toBe('flex');
+    expect(widget.classList.contains('mcx-widget--chips-above')).toBe(true);
+    await send(root, 'Hello');
+    expect(chips.style.display).toBe('none');
+    expect(widget.classList.contains('mcx-widget--chips-above')).toBe(false);
+  });
+
+  it('default: the scroll button is never lifted', async () => {
+    const root = await boot({});
+    expect((root.querySelector('.mcx-widget') as HTMLElement).classList.contains('mcx-widget--chips-above')).toBe(false);
+  });
 });

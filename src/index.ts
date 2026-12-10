@@ -629,6 +629,10 @@ async function init(): Promise<void> {
         const isFirstSession = msgs.length === 0 || (msgs.length === 1 && msgs[0].isWelcomeMessage);
         quickQuestionsEl.style.display = isFirstSession ? 'flex' : 'none';
       }
+      // MMX-1839: the row above the box takes the space the scroll button sat over; lift it while chips show.
+      if (chipsAboveInput) {
+        widget.classList.toggle('mcx-widget--chips-above', quickQuestionsEl.style.display !== 'none');
+      }
     }
 
     requestAnimationFrame(() => {

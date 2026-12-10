@@ -834,6 +834,7 @@
 .mcx-quick-questions--above-input {
   padding: 8px 14px 4px;
 }
+.mcx-widget--chips-above .mcx-scroll-btn { bottom: 124px; }
 .mcx-qr {
   padding: 6px 13px;
   border-radius: 18px;
