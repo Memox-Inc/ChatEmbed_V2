@@ -176,6 +176,7 @@ async function init(): Promise<void> {
       localConfig.embedId ?? null,
       apiBase,
       localConfig.disableExperiments,
+      localConfig.privatePreview,
     );
   } catch (e) {
     const err =
@@ -200,6 +201,8 @@ async function init(): Promise<void> {
     return;
   }
   const config = mergeConfig(localConfig, serverConfig as Partial<ChatEmbedConfig>);
+  config.privatePreview = localConfig.privatePreview === true;
+  if (config.privatePreview) config.disableExperiments = true;
   // MMX-999: merge mobile launcher overrides when viewport ≤ 767px.
   applyMobileOverrides(config);
   // Scope localStorage to this embed instance — must run before any
@@ -212,6 +215,7 @@ async function init(): Promise<void> {
   // ``chat_widget_loaded`` is captured at the end of init() instead of here
   // to ensure the event reflects a successfully bootstrapped widget.
   analytics.init({
+    privatePreview: config.privatePreview,
     apiKey: config.memoxPosthogApiKey,
     host: config.memoxPosthogHost,
     orgId: config.org_id ?? null,
@@ -383,6 +387,7 @@ async function init(): Promise<void> {
   ) {
     headerRefs.showCallBtn(CALL_TEXT.aria(businessName));
     callLauncher = createCallLauncher({
+      privatePreview: config.privatePreview,
       embedId: config.embedId ?? '',
       apiBase,
       businessName,
@@ -1013,13 +1018,15 @@ async function init(): Promise<void> {
       // later when the time threshold finally elapses.
       if (trigger !== 'auto_open') autoOpenHandle?.notifyManualOpen();
       analytics.capture('chat_opened', trigger ? { trigger } : undefined);
-      void postEmbedEvent({
-        baseUrl: config.baseUrl ?? '',
-        embedId: config.embedId ?? '',
-        eventType: 'chat_opened',
-        distinctId: getOrCreateDistinctId(),
-        metadata: trigger ? { trigger } : undefined,
-      });
+      if (!config.privatePreview) {
+        void postEmbedEvent({
+          baseUrl: config.baseUrl ?? '',
+          embedId: config.embedId ?? '',
+          eventType: 'chat_opened',
+          distinctId: getOrCreateDistinctId(),
+          metadata: trigger ? { trigger } : undefined,
+        });
+      }
       widget.style.display = 'flex';
       widget.classList.add('mcx-widget--open');
       widget.classList.remove('mcx-widget--closing');
@@ -1140,13 +1147,15 @@ async function init(): Promise<void> {
         );
         sessionStore.updateSession({ visitorInfo });
         syncCallBtn();
-        void postEmbedEvent({
-          baseUrl: config.baseUrl ?? '',
-          embedId: config.embedId ?? '',
-          eventType: 'form_submitted',
-          distinctId: getOrCreateDistinctId(),
-          visitorId: typeof visitorInfo?.id === 'number' ? visitorInfo.id : null,
-        });
+        if (!config.privatePreview) {
+          void postEmbedEvent({
+            baseUrl: config.baseUrl ?? '',
+            embedId: config.embedId ?? '',
+            eventType: 'form_submitted',
+            distinctId: getOrCreateDistinctId(),
+            visitorId: typeof visitorInfo?.id === 'number' ? visitorInfo.id : null,
+          });
+        }
 
         // PostHog identify + group — links the anonymous visitor to their
         // identified profile and associates them with the org.

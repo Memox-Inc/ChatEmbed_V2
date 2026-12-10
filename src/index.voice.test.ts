@@ -180,7 +180,7 @@ describe('tap', () => {
     await boot({ voiceInit: PAGE_INIT });
     callBtn()!.click();
     await flush();
-    expect(m.fetchVoiceInit).toHaveBeenCalledWith('emb_test', 'https://hub.test');
+    expect(m.fetchVoiceInit).toHaveBeenCalledWith('emb_test', 'https://hub.test', false);
     expect(m.startCall.mock.calls[0][0].init.wsUrl).toBe('wss://hub/fresh-1');
     expect(m.startCall.mock.calls[0][0].businessName).toBe('Acme');
     m.startCall.mock.calls[0][0].onClose();

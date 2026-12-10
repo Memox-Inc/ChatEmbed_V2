@@ -14,6 +14,7 @@
 // classic 4-step multi-step form so older self-hosted callers that pass
 // just ``leadCapture: true`` keep working.
 
+import { pageContext } from '../../connection/browser-metadata';
 import type {
   ChatEmbedConfig,
   LeadCaptureConfig,
@@ -270,7 +271,7 @@ function createMultiStepLeadForm(
           <div style="font-size:12px;color:#64748B">Starting your chat now...</div>
         `;
         inputArea.appendChild(success);
-        setTimeout(() => onComplete(buildLead(collected, fields)), 1200);
+        setTimeout(() => onComplete(buildLead(collected, fields, config.privatePreview)), 1200);
         return;
       }
 
@@ -291,7 +292,7 @@ function createMultiStepLeadForm(
   if (fields.length === 0) {
     // Edge case: admin enabled lead capture but disabled every field.
     // Treat as "no form needed" — emit empty lead and let the widget continue.
-    setTimeout(() => onComplete(buildLead({}, [])), 0);
+    setTimeout(() => onComplete(buildLead({}, [], config.privatePreview)), 0);
     return wrapper;
   }
   addBotBubble(promptFor(fields[0]));
@@ -416,7 +417,7 @@ function createSingleStepLeadForm(
     refs.forEach(r => r.phone?.closePicker());
     btn.disabled = true;
     btn.textContent = 'Starting your chat...';
-    setTimeout(() => onComplete(buildLead(collected, fields)), 600);
+    setTimeout(() => onComplete(buildLead(collected, fields, config.privatePreview)), 600);
   }
 
   btn.addEventListener('click', submit);
@@ -428,7 +429,7 @@ function createSingleStepLeadForm(
   });
 
   if (fields.length === 0) {
-    setTimeout(() => onComplete(buildLead({}, [])), 0);
+    setTimeout(() => onComplete(buildLead({}, [], config.privatePreview)), 0);
   }
   return wrapper;
 }
@@ -437,7 +438,8 @@ function createSingleStepLeadForm(
 // Shared lead-payload builder
 // ============================================================================
 
-function buildLead(collected: Record<string, string>, fields: LeadCaptureField[]): LeadData {
+function buildLead(collected: Record<string, string>, fields: LeadCaptureField[], privatePreview = false): LeadData {
+  const page = pageContext(privatePreview);
   // Map collected values back to the top-level back-compat aliases for
   // the four built-ins so existing PostHog events / CRM ingestion that
   // reads ``lead.name``, ``lead.email``, etc. keep working unchanged.
@@ -453,9 +455,9 @@ function buildLead(collected: Record<string, string>, fields: LeadCaptureField[]
     timestamp: new Date().toISOString(),
     userAgent: navigator.userAgent,
     platform: (navigator as any).platform || '',
-    url: window.location.href,
+    url: page.url,
     language: navigator.language,
-    referrer: document.referrer,
+    referrer: page.referrer,
   };
   // ``fields`` reserved for future per-field analytics (e.g. drop-off stats).
   void fields;

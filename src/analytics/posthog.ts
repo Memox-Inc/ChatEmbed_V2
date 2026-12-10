@@ -52,6 +52,7 @@ export interface ExperimentAssignment {
 const DEFAULT_ATTRACTOR_VARIANT = 'round+bubble';
 
 export interface PostHogInitOptions {
+  privatePreview?: boolean;
   apiKey: string | null | undefined;
   host?: string;
   orgId?: string | number | null;
@@ -106,15 +107,15 @@ function readUtmFromUrl(): Record<string, string> {
 }
 
 export function init(opts: PostHogInitOptions): void {
-  state.apiKey = opts.apiKey || null;
+  state.apiKey = opts.privatePreview ? null : opts.apiKey || null;
   state.host = opts.host || DEFAULT_HOST;
   state.orgId = opts.orgId ?? null;
   state.agentId = opts.agentId ?? null;
   // Falsy (null/undefined/empty) → fall back to baseline so events are
   // never untagged.
   state.attractorVariant = opts.attractorVariant || DEFAULT_ATTRACTOR_VARIANT;
-  state.distinctId = getOrCreateDistinctId();
-  state.utmProps = readUtmFromUrl();
+  state.distinctId = opts.privatePreview ? null : getOrCreateDistinctId();
+  state.utmProps = opts.privatePreview ? {} : readUtmFromUrl();
 }
 
 /**
