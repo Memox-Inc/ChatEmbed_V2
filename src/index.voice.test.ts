@@ -85,6 +85,7 @@ async function boot(opts: { getRileyTicket?: () => Promise<string>; voiceInit?: 
   vi.resetModules();
   m.fetchInitConfig.mockResolvedValue({
     title: 'Acme',
+    welcomeMessage: 'Cold welcome',
     ...(opts.voiceInit !== undefined ? { voiceInit: opts.voiceInit } : {}),
   });
   (window as any).MemoxChatConfig = {
@@ -599,4 +600,14 @@ describe('chat booking relay', () => {
     m.chats[0].receive(request);
     expect(m.chats[0].send).not.toHaveBeenCalled();
   });
+});
+
+it('replaces the cold welcome only on hub verification, keeping a single bubble', async () => {
+  await boot({ getRileyTicket: async () => 'proof' });
+  expect(messages().textContent).toContain('Cold welcome');
+  m.chats[0].receive({ type: 'riley_welcome' });
+  m.chats[0].receive({ type: 'riley_welcome' });
+  expect(messages().textContent).not.toContain('Cold welcome');
+  expect(messages().textContent?.match(/Welcome back/g)).toHaveLength(1);
+  expect(messages().textContent).toContain('is this about the bot you built for your site?');
 });

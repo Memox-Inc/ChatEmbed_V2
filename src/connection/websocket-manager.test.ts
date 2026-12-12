@@ -98,6 +98,8 @@ describe('Riley chat ticket', () => {
   it('sends proof before accepting messages, never in a URL', async () => {
     const { manager, socket, send, opened } = open(async () => 'private-ticket');
     expect(manager.readyState).toBe(WebSocket.CONNECTING);
+    manager.send({ message: 'early' });
+    expect(send).not.toHaveBeenCalled();
     await opened;
     expect(socket.url).not.toContain('private-ticket');
     expect(send.mock.calls.map(([s]) => JSON.parse(s))).toEqual([{ type: 'riley_start', riley_ticket: 'private-ticket' }]);

@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const wsClose = vi.fn();
+const wsConnect = vi.fn();
 const listenerStop = vi.fn();
 
 vi.mock('./connection/init', () => ({
@@ -34,7 +35,7 @@ vi.mock('./connection/websocket-manager', () => ({
   WebSocketManager: vi.fn().mockImplementation(() => ({
     connected: false,
     readyState: 1,
-    connect: vi.fn(),
+    connect: wsConnect,
     send: vi.fn(),
     close: wsClose,
   })),
@@ -69,6 +70,8 @@ window.MemoxChatConfig = {
 describe('destroy() (MMX-928)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.resetModules();
+    wsConnect.mockClear();
     wsClose.mockClear();
     listenerStop.mockClear();
   });
@@ -97,4 +100,80 @@ describe('destroy() (MMX-928)', () => {
     expect(listenerStop, 'embed-config listener stopped').toHaveBeenCalledTimes(1);
     expect(document.querySelector('#memox-chat-embed-host'), 'host removed').toBeNull();
   });
+
+  it('does not reconnect or change storage when a visitor lookup finishes after destroy', async () => {
+    const api = await import('./connection/api-client');
+    let resolve!: (value: { id: number; name: string }) => void;
+    vi.mocked(api.createVisitor).mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    await import('./index');
+    await vi.advanceTimersByTimeAsync(0);
+    window.MemoxChatWidget!.destroy();
+    localStorage.setItem('simple-chat-session', JSON.stringify({ chatID: 'other', visitorInfo: { id: 2 } }));
+    resolve({ id: 1, name: 'late' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(wsConnect).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('simple-chat-session')!).visitorInfo.id).toBe(2);
+  });
+
+  it('drops a delayed validation result after destroy', async () => {
+    const api = await import('./connection/api-client');
+    let resolve!: (value: 'orphaned') => void;
+    vi.mocked(api.validateSession).mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    localStorage.setItem('simple-chat-session', JSON.stringify({ chatID: 'chat', visitorInfo: { id: 1 } }));
+    localStorage.setItem('simple-chat-messages', JSON.stringify([{ text: 'hello', sender: 'user' }]));
+    await import('./index');
+    await vi.advanceTimersByTimeAsync(0);
+    window.MemoxChatWidget!.destroy();
+    resolve('orphaned');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(wsConnect).not.toHaveBeenCalled();
+    expect(localStorage.getItem('simple-chat-session')).toContain('chat');
+  });
+});
+
+it('holds the first text until the actual chat socket has sent the ticket', async () => {
+  vi.useFakeTimers();
+  vi.resetModules();
+  const previous = window.MemoxChatConfig;
+  let resolve!: (ticket: string) => void;
+  const send = vi.fn();
+  class Socket {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    readyState = 1;
+    send = send;
+    onopen?: () => void;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    close() {}
+  }
+  try {
+    vi.stubGlobal('WebSocket', Socket);
+    const actual = await vi.importActual<typeof import('./connection/websocket-manager')>('./connection/websocket-manager');
+    const mock = await import('./connection/websocket-manager');
+    vi.mocked(mock.WebSocketManager).mockImplementationOnce((...args) => new actual.WebSocketManager(...args));
+    window.MemoxChatConfig = {
+      ...previous,
+      getRileyTicket: () => new Promise<string>((r) => { resolve = r; }),
+    };
+    await import('./index');
+    await vi.advanceTimersByTimeAsync(0);
+    const input = document.querySelector('#memox-chat-embed-host')!.shadowRoot!.querySelector('textarea')!;
+    input.value = 'first';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.advanceTimersByTimeAsync(650);
+    expect(send).not.toHaveBeenCalled();
+    resolve('proof');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(send.mock.calls.map(([s]) => JSON.parse(s))).toEqual([
+      { type: 'riley_start', riley_ticket: 'proof' },
+      { message: 'first', message_type: 'text', room_name: expect.any(String) },
+    ]);
+  } finally {
+    window.MemoxChatWidget?.destroy();
+    window.MemoxChatConfig = previous;
+    localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

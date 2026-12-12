@@ -73,10 +73,12 @@ export class WebSocketManager {
         const get = this.config.getRileyTicket;
         const ticket = get && await readTicket(get);
         if (this.socket !== socket) return;
-        if (ticket) this.send({ type: 'riley_start', riley_ticket: ticket });
         this._connected = true;
+        if (ticket) this.send({ type: 'riley_start', riley_ticket: ticket });
         this.reconnectAttempts = 0;
-        this.startHeartbeat();
+        this.heartbeatInterval = setInterval(() => {
+          this.send({ message_type: 'heartbeat', timestamp: Date.now() });
+        }, 2500);
       };
 
       socket.onmessage = (event: MessageEvent) => {
@@ -108,7 +110,7 @@ export class WebSocketManager {
   }
 
   send(data: Record<string, unknown>): void {
-    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+    if (this.socket && this.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(data));
     }
   }
@@ -139,23 +141,5 @@ export class WebSocketManager {
       clearInterval(this.heartbeatInterval);
       this.heartbeatInterval = null;
     }
-  }
-
-  private startHeartbeat(): void {
-    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
-    const heartbeatMessage = {
-      message_type: 'heartbeat',
-      timestamp: Date.now(),
-    };
-    this.heartbeatInterval = setInterval(() => {
-      if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-        this.socket.send(JSON.stringify(heartbeatMessage));
-      } else {
-        if (this.heartbeatInterval) {
-          clearInterval(this.heartbeatInterval);
-          this.heartbeatInterval = null;
-        }
-      }
-    }, 2500);
   }
 }

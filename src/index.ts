@@ -234,7 +234,7 @@ async function init(): Promise<void> {
     }
   }
   const theme = config.theme || {};
-  const welcomeMessage = config.welcomeMessage || null;
+  let welcomeMessage = config.welcomeMessage || null;
   const welcomeMessageStyle = config.welcomeMessageStyle as WelcomeMessageStyle | undefined;
   // ``leadCapture`` is now boolean | LeadCaptureConfig (MMX-575). For the
   // gating reads below ("show the form?") all callers care about is the
@@ -651,7 +651,7 @@ async function init(): Promise<void> {
   }
 
   async function connectWebSocket(): Promise<void> {
-    if (ws.connected) return;
+    if (destroyed || ws.connected || ws.readyState === WebSocket.CONNECTING) return;
 
     const session = sessionStore.getSession();
     if (session?.chatID && session?.visitorInfo) {
@@ -666,6 +666,7 @@ async function init(): Promise<void> {
       // 404 and spam the console.
       if (sessionStore.hasServerSyncedMessages()) {
         const result = await validateSession(chatID, config);
+        if (destroyed || chatID !== session.chatID) return;
         if (result === 'closed') {
           showSessionClosedNotification('This chat session has been closed.');
           return;
@@ -701,6 +702,12 @@ async function init(): Promise<void> {
   function handleWsMessage(data: WsMessageData): void {
     // Only process messages for our room (or broadcasts)
     if (destroyed || (data.room_name && data.room_name !== chatID)) return;
+    if (data.type === 'riley_welcome' && !leadCapture && config.getRileyTicket) {
+      // Lead forms use the hub's request_greeting flow instead.
+      welcomeMessage = 'Welcome back, is this about the bot you built for your site?';
+      saveMessage(welcomeMessage, 'bot', 'welcomeMessage');
+      return loadMessages(true);
+    }
     if (data.type === 'show_booking') return booking.show(data);
 
     // Error message
@@ -867,7 +874,7 @@ async function init(): Promise<void> {
   }
 
   function handleSend(text: string): void {
-    if (!text.trim()) return;
+    if (destroyed || !text.trim()) return;
     if (isBotResponding) return;
 
     saveMessage(text, 'user');
@@ -882,43 +889,28 @@ async function init(): Promise<void> {
     // Single incremental render for both user message + typing indicator
     loadMessages();
 
-    const sendPayload = {
-      message: text,
-      message_type: 'text',
-      room_name: chatID,
+    const checkAndSend = (room: string | null): void => {
+      if (destroyed || !room || room !== chatID) return;
+      if (ws.readyState === WebSocket.CONNECTING) {
+        setTimeout(checkAndSend, 100, room);
+        return;
+      }
+      if (ws.connected && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send({ message: text, message_type: 'text', room_name: chatID });
+          return;
+        } catch {
+          // Render the same retry message as a failed connection.
+        }
+      }
+      if (sessionStore.getLastMessage()?.text === '') sessionStore.popLastMessage();
+      saveMessage('Error sending message. Please try again.', 'bot');
+      setBotResponding(false);
+      loadMessages(true);
     };
 
-    if (!ws.connected || ws.readyState !== WebSocket.OPEN) {
-      connectWebSocket();
-      const checkAndSend = (): void => {
-        if (!chatID) return;
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(sendPayload);
-        } else if (ws.readyState === WebSocket.CONNECTING) {
-          setTimeout(checkAndSend, 100);
-        } else {
-          // Connection failed
-          const msgs = sessionStore.getMessages();
-          if (msgs.length > 0 && msgs[msgs.length - 1].text === '') msgs.pop();
-          msgs.push({ text: 'Error: Could not connect to chat service.', sender: 'bot', isWelcomeMessage: false });
-          sessionStore.setMessages(msgs);
-          loadMessages();
-        }
-      };
-      setTimeout(checkAndSend, 500);
-    } else {
-      try {
-        ws.send(sendPayload);
-      } catch (error) {
-        console.error('Error sending message:', error);
-        const msgs = sessionStore.getMessages();
-        if (msgs.length > 0 && msgs[msgs.length - 1].text === '') msgs.pop();
-        msgs.push({ text: 'Error sending message. Please try again.', sender: 'bot', isWelcomeMessage: false });
-        sessionStore.setMessages(msgs);
-        setBotResponding(false);
-        loadMessages();
-      }
-    }
+    if (ws.connected) checkAndSend(chatID);
+    else void connectWebSocket().then(() => setTimeout(checkAndSend, 500, chatID));
   }
 
   function showSessionClosedNotification(_message: string): void {
@@ -1037,6 +1029,7 @@ async function init(): Promise<void> {
       const session = sessionStore.getSession();
       if (session?.chatID && sessionStore.hasServerSyncedMessages()) {
         validateSession(session.chatID, config).then((result) => {
+          if (destroyed) return;
           if (result === 'closed') {
             showSessionClosedNotification('This chat session has been closed.');
           } else if (result === 'orphaned') {
@@ -1051,6 +1044,8 @@ async function init(): Promise<void> {
   }
 
   async function resetSession(): Promise<void> {
+    if (destroyed) return;
+    welcomeMessage = config.welcomeMessage || null;
     // Tear down any active session-ended toast (countdown interval) and
     // belt-and-braces reset timer so they can't fire post-reset.
     if (sessionEndedToast) {
@@ -1079,15 +1074,7 @@ async function init(): Promise<void> {
     if (!leadCapture) {
       window.__simpleChatEmbedLeadCaptured = true;
       setupChatInput();
-      try {
-        visitorInfo = await createVisitor(null, null, null, null, config);
-        sessionStore.updateSession({ visitorInfo });
-      } catch (e) {
-        console.error('Failed to create anonymous visitor:', e);
-      }
-      if (welcomeMessage) saveMessage(welcomeMessage, 'bot', 'welcomeMessage');
-      loadMessages(true);
-      connectWebSocket();
+      await startAnonymousChat(true);
     } else {
       inputBar.container.style.display = 'none';
       showLeadForm();
@@ -1144,6 +1131,7 @@ async function init(): Promise<void> {
           config,
           Object.keys(customFields).length > 0 ? customFields : undefined,
         );
+        if (destroyed) return;
         sessionStore.updateSession({ visitorInfo });
         syncCallBtn();
         void postEmbedEvent({
@@ -1188,6 +1176,7 @@ async function init(): Promise<void> {
       const MAX_INIT_RETRIES = 20; // ~6s at 300ms intervals
       let retryCount = 0;
       const enableWhenReady = (): void => {
+        if (destroyed) return;
         if (ws.readyState === WebSocket.OPEN) {
           if (welcomeMessage) {
             ws.send({
@@ -1234,23 +1223,25 @@ async function init(): Promise<void> {
     inputBar.container.style.display = 'flex';
   }
 
+  async function startAnonymousChat(reset = false): Promise<void> {
+    const visitor = await createVisitor(null, null, null, null, config).catch(() => null);
+    if (destroyed) return;
+    if (visitor) {
+      visitorInfo = visitor;
+      sessionStore.updateSession({ visitorInfo });
+    }
+    if (welcomeMessage) saveMessage(welcomeMessage, 'bot', 'welcomeMessage');
+    loadMessages(reset);
+    connectWebSocket();
+  }
+
   // --- Initial load ---
   function maybeShowLeadCapture(): void {
     if (!leadCapture) {
       window.__simpleChatEmbedLeadCaptured = true;
       setupChatInput();
 
-      createVisitor(null, null, null, null, config).then((vi) => {
-        visitorInfo = vi;
-        sessionStore.updateSession({ visitorInfo });
-        if (welcomeMessage) saveMessage(welcomeMessage, 'bot', 'welcomeMessage');
-        loadMessages();
-        connectWebSocket();
-      }).catch(() => {
-        if (welcomeMessage) saveMessage(welcomeMessage, 'bot', 'welcomeMessage');
-        loadMessages();
-        connectWebSocket();
-      });
+      void startAnonymousChat();
       return;
     }
 
