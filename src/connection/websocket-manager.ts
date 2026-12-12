@@ -1,3 +1,4 @@
+import { readTicket } from './riley-ticket';
 import type { BookingFrame } from './booking';
 import type { ChatEmbedConfig, VisitorInfo } from '../config/types';
 import { collectBrowserMetadata } from './browser-metadata';
@@ -40,7 +41,8 @@ export class WebSocketManager {
   }
 
   get readyState(): number | undefined {
-    return this.socket?.readyState;
+    // Hold greeting and visitor text until the optional start frame is sent.
+    return this.socket && !this._connected ? WebSocket.CONNECTING : this.socket?.readyState;
   }
 
   constructor(config: ChatEmbedConfig, onMessage: MessageHandler, private onDisconnect?: () => void) {
@@ -67,8 +69,11 @@ export class WebSocketManager {
     try {
       const socket = this.socket = new WebSocket(wsUrl);
 
-      socket.onopen = () => {
+      socket.onopen = async () => {
+        const get = this.config.getRileyTicket;
+        const ticket = get && await readTicket(get);
         if (this.socket !== socket) return;
+        if (ticket) this.send({ type: 'riley_start', riley_ticket: ticket });
         this._connected = true;
         this.reconnectAttempts = 0;
         this.startHeartbeat();

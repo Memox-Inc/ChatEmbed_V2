@@ -387,6 +387,7 @@ async function init(): Promise<void> {
       embedId: config.embedId ?? '',
       apiBase,
       businessName,
+      getRileyTicket: config.getRileyTicket,
       scriptSrc: CHAT_SCRIPT_SRC,
       callBtn: headerRefs.callBtn,
       widget,

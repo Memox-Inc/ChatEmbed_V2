@@ -28,6 +28,7 @@
 
 import { getOrCreateDistinctId } from '../utils/distinct-id';
 import type { ExperimentAssignment } from '../analytics/posthog';
+import { readTicket, type TicketProvider } from './riley-ticket';
 import type { VoiceInit } from '../voice/types';
 
 export interface InitResponse {
@@ -295,7 +296,12 @@ export function parseVoiceInit(data: Record<string, any>): VoiceInit | null {
  * Fresh init POST (same URL, headers, body and timeout as ``fetchInitConfig``)
  * used to mint a new voice ws URL per call. Never throws: null on any failure.
  */
-export async function fetchVoiceInit(embedId: string, apiBase: string): Promise<VoiceInit | null> {
+export async function fetchVoiceInit(
+  embedId: string,
+  apiBase: string,
+  get?: TicketProvider,
+): Promise<VoiceInit | null> {
+  const ticket = get && await readTicket(get);
   const controller = new AbortController();
   const timeoutId = setTimeout(
     () => controller.abort(new DOMException('Init fetch timed out', 'TimeoutError')),
@@ -308,6 +314,7 @@ export async function fetchVoiceInit(embedId: string, apiBase: string): Promise<
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         embed_id: embedId,
+        riley_ticket: ticket,
         page_url: location.href,
         page_title: document.title,
         distinct_id: getOrCreateDistinctId(),

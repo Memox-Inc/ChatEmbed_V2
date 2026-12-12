@@ -81,7 +81,7 @@ let root: ShadowRoot;
 const callBtn = () => root.querySelector<HTMLButtonElement>('.mcx-header-actions button[aria-label]');
 const messages = () => root.querySelector<HTMLElement>('.mcx-messages')!;
 
-async function boot(opts: { voiceInit?: unknown; voice?: 'auto' | 'off' } = {}) {
+async function boot(opts: { getRileyTicket?: () => Promise<string>; voiceInit?: unknown; voice?: 'auto' | 'off' } = {}) {
   vi.resetModules();
   m.fetchInitConfig.mockResolvedValue({
     title: 'Acme',
@@ -91,6 +91,7 @@ async function boot(opts: { voiceInit?: unknown; voice?: 'auto' | 'off' } = {}) 
     embedId: 'emb_test',
     apiBase: 'https://hub.test',
     leadCapture: false,
+    getRileyTicket: opts.getRileyTicket,
     ...(opts.voice ? { voice: opts.voice } : {}),
   };
   await import('./index');
@@ -170,6 +171,13 @@ describe('call button gate', () => {
 });
 
 describe('tap', () => {
+  it('forwards the host ticket provider for each call', async () => {
+    const getRileyTicket = async () => 'private-ticket';
+    await boot({ voiceInit: PAGE_INIT, getRileyTicket });
+    callBtn()!.click();
+    expect(m.fetchVoiceInit).toHaveBeenCalledWith('emb_test', 'https://hub.test', getRileyTicket);
+  });
+
   it('gesture rule: unlocks audio, shows the connecting shell and fires both loads before any await', async () => {
     await boot({ voiceInit: PAGE_INIT });
     callBtn()!.click(); // no await after this line
@@ -186,7 +194,7 @@ describe('tap', () => {
     await boot({ voiceInit: PAGE_INIT });
     callBtn()!.click();
     await flush();
-    expect(m.fetchVoiceInit).toHaveBeenCalledWith('emb_test', 'https://hub.test');
+    expect(m.fetchVoiceInit).toHaveBeenCalledWith('emb_test', 'https://hub.test', undefined);
     expect(m.startCall.mock.calls[0][0].init.wsUrl).toBe('wss://hub/fresh-1');
     expect(m.startCall.mock.calls[0][0].businessName).toBe('Acme');
     m.startCall.mock.calls[0][0].onClose();
