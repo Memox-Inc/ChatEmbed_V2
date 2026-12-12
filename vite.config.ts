@@ -26,7 +26,7 @@ export default defineConfig({
     outDir: 'dist',
     minify: 'terser',
     terserOptions: {
-      compress: { drop_console: false },
+      compress: { drop_console: false, passes: 3 },
     },
     cssCodeSplit: false,
     rollupOptions: {

@@ -11,6 +11,7 @@
 //        {type:"call_ended", reason?}                     (line 742)
 //        {type:"error", message?}                         (line 749)
 import type { AudioIn, AudioOut, CallEndReason, CallState, VoiceInit } from './types';
+import { bookingRelay } from '../connection/booking';
 import { describeMicError, mapCloseCode } from './reasons';
 import { arrayBufferToBase64, base64ToArrayBuffer } from './pcm';
 import { isMicBlockedInAppBrowser } from './in-app-browser';
@@ -78,6 +79,9 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
   let state: CallState = 'idle';
   let startPromise: Promise<void> | null = null;
   let socket: WebSocket | null = null;
+  const booking = bookingRelay((status) => {
+    if (socket?.readyState === WS_OPEN) safe(() => socket?.send(JSON.stringify(status)));
+  });
   let muted = false;
   let tickTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -106,6 +110,7 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
     if (terminal()) return;
     if (tickTimer) clearInterval(tickTimer);
     tickTimer = null;
+    booking.reset();
     const ws = socket;
     socket = null;
     if (ws) {
@@ -138,6 +143,9 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
     }
     if (!data || typeof data !== 'object') return;
     switch (data.type) {
+      case 'show_booking':
+        booking.show(data);
+        break;
       case 'audio':
         if (typeof data.pcm === 'string') {
           // A malformed frame (bad base64, bad rate) is dropped; the call goes on.

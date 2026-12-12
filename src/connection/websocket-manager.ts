@@ -1,9 +1,10 @@
+import type { BookingFrame } from './booking';
 import type { ChatEmbedConfig, VisitorInfo } from '../config/types';
 import { collectBrowserMetadata } from './browser-metadata';
 
 export type MessageHandler = (data: WsMessageData) => void;
 
-export interface WsMessageData {
+export interface WsMessageData extends BookingFrame {
   room_name?: string;
   message_type?: string;
   sender_type?: string;
@@ -42,7 +43,7 @@ export class WebSocketManager {
     return this.socket?.readyState;
   }
 
-  constructor(config: ChatEmbedConfig, onMessage: MessageHandler) {
+  constructor(config: ChatEmbedConfig, onMessage: MessageHandler, private onDisconnect?: () => void) {
     this.config = config;
     this.onMessage = onMessage;
   }
@@ -64,33 +65,36 @@ export class WebSocketManager {
     const wsUrl = `${socketUrl}${this.config.org_id}/?visitor_info=${encodeURIComponent(JSON.stringify(visitorInfo))}&browser_metadata=${encodeURIComponent(JSON.stringify(browserMetadata))}${agentParam}${roomParam}`;
 
     try {
-      this.socket = new WebSocket(wsUrl);
+      const socket = this.socket = new WebSocket(wsUrl);
 
-      this.socket.onopen = () => {
+      socket.onopen = () => {
+        if (this.socket !== socket) return;
         this._connected = true;
         this.reconnectAttempts = 0;
         this.startHeartbeat();
       };
 
-      this.socket.onmessage = (event: MessageEvent) => {
+      socket.onmessage = (event: MessageEvent) => {
+        if (this.socket !== socket) return;
         try {
           const data = JSON.parse(event.data) as WsMessageData;
           this.onMessage(data);
-        } catch (err) {
-          console.error('Failed to parse WS message:', err);
+        } catch {
+          console.error('Failed to parse WS message');
         }
       };
 
-      this.socket.onclose = () => {
+      socket.onclose = () => {
+        if (this.socket !== socket) return;
         this.cleanup();
         if (!this.intentionallyClosed) {
           this.tryReconnect();
         }
       };
 
-      this.socket.onerror = (error: Event) => {
+      socket.onerror = (error: Event) => {
+        // The close event that follows owns cleanup and reconnect.
         console.error('WebSocket error:', error);
-        this.cleanup();
       };
     } catch (error) {
       console.error('Failed to create WebSocket connection:', error);
@@ -106,15 +110,8 @@ export class WebSocketManager {
 
   close(): void {
     this.intentionallyClosed = true;
-    if (this.heartbeatInterval) {
-      clearInterval(this.heartbeatInterval);
-      this.heartbeatInterval = null;
-    }
-    if (this.socket) {
-      this.socket.close();
-      this.socket = null;
-    }
-    this._connected = false;
+    this.socket?.close();
+    this.cleanup();
   }
 
   private tryReconnect(): void {
@@ -130,6 +127,7 @@ export class WebSocketManager {
   }
 
   private cleanup(): void {
+    this.onDisconnect?.();
     this._connected = false;
     this.socket = null;
     if (this.heartbeatInterval) {

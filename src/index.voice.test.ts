@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   loadVoiceModule: vi.fn(),
   postEmbedEvent: vi.fn(),
   wsClose: vi.fn(),
+  chats: [] as { receive(data: unknown): void; send: ReturnType<typeof vi.fn> }[],
   startCall: vi.fn(),
   handleEnd: vi.fn(),
   resume: vi.fn(),
@@ -40,13 +41,17 @@ vi.mock('./connection/api-client', () => ({
   createVisitor: vi.fn().mockResolvedValue({ id: 'v_test', name: 'Test' }),
 }));
 vi.mock('./connection/websocket-manager', () => ({
-  WebSocketManager: vi.fn().mockImplementation(() => ({
-    connected: false,
-    readyState: 1,
-    connect: vi.fn(),
-    send: vi.fn(),
-    close: m.wsClose,
-  })),
+  WebSocketManager: vi.fn().mockImplementation((_config, receive) => {
+    const send = vi.fn();
+    m.chats.push({ receive, send });
+    return {
+      connected: false,
+      readyState: 1,
+      connect: vi.fn(),
+      send,
+      close: m.wsClose,
+    };
+  }),
 }));
 vi.mock('./connection/embed-config-listener', () => ({
   startEmbedConfigListener: vi.fn().mockReturnValue({ stop: vi.fn() }),
@@ -104,6 +109,7 @@ beforeEach(() => {
   Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
   Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn() }, configurable: true });
   m.ctxs = [];
+  m.chats = [];
   m.audioCtor.mockImplementation(function (this: any, opts?: unknown) {
     this.opts = opts;
     this.state = 'running';
@@ -553,5 +559,36 @@ describe('MemoxChatWidget.startCall and message-sent (MMX-1824)', () => {
     send('again');
     expect(fired).toHaveBeenCalledTimes(1);
     window.removeEventListener('memox-chat:message-sent', fired);
+  });
+});
+
+describe('chat booking relay', () => {
+  const request = { type: 'show_booking', request_id: 'a', name: 'Demo', email: 'a@example.test', booking_token: 'secret' };
+  const status = { type: 'booking_status', request_id: 'a', status: 'loaded' };
+  const reply = (detail: unknown) => window.dispatchEvent(new CustomEvent('memox-chat:booking-status', { detail }));
+
+  it('isolates two widgets, strips unrelated fields and detaches on destroy', async () => {
+    await boot();
+    const first = window.MemoxChatWidget!;
+    await boot();
+    const [a, b] = m.chats;
+    const shown = vi.fn();
+    window.addEventListener('memox-chat:show-booking', shown, { once: true });
+    a.receive({ ...request, extra: 'ignored' });
+    b.receive({ ...request, request_id: 'b' });
+    reply({ ...status, booking_token: 'ignored', text: 'ignored' });
+    first.destroy();
+    reply({ ...status, status: 'failed' });
+    expect(shown.mock.calls[0]?.[0].detail).toEqual(request);
+    expect(a.send.mock.calls).toEqual([[status]]);
+    expect(b.send).not.toHaveBeenCalled();
+    expect(JSON.stringify(localStorage)).not.toContain('secret');
+    expect(JSON.stringify(m.capture.mock.calls)).not.toContain('secret');
+  });
+
+  it('does not synthesize a status when the host ignores the request', async () => {
+    await boot();
+    m.chats[0].receive(request);
+    expect(m.chats[0].send).not.toHaveBeenCalled();
   });
 });

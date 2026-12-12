@@ -6,6 +6,7 @@ import { formatTimeStamp } from './utils/timestamp';
 import { sanitizeInput } from './utils/dom';
 import { sessionStore } from './session/session-store';
 import { validateSession, createVisitor } from './connection/api-client';
+import { bookingRelay } from './connection/booking';
 import { WebSocketManager, type WsMessageData } from './connection/websocket-manager';
 import { createShadowHost, createInlineShadowHost } from './ui/shadow-host';
 import { createWidgetContainer } from './ui/widget-container';
@@ -422,7 +423,8 @@ async function init(): Promise<void> {
   }
 
   // WebSocket
-  const ws = new WebSocketManager(config, handleWsMessage);
+  const booking = bookingRelay((status) => ws.send(status));
+  const ws = new WebSocketManager(config, handleWsMessage, booking.reset);
 
   // Launcher (floating mode only)
   let launcher: HTMLButtonElement | null = null;
@@ -511,6 +513,7 @@ async function init(): Promise<void> {
   let destroyed = false;
   const destroy = (): void => {
     destroyed = true;
+    booking.reset();
     document.removeEventListener('mousedown', onDocumentMouseDown);
     callLauncher?.end();
     if (pageHideHandler) window.removeEventListener('pagehide', pageHideHandler);
@@ -696,7 +699,8 @@ async function init(): Promise<void> {
 
   function handleWsMessage(data: WsMessageData): void {
     // Only process messages for our room (or broadcasts)
-    if (data.room_name && data.room_name !== chatID) return;
+    if (destroyed || (data.room_name && data.room_name !== chatID)) return;
+    if (data.type === 'show_booking') return booking.show(data);
 
     // Error message
     if (data.message_type === 'error_message') {
@@ -1064,6 +1068,7 @@ async function init(): Promise<void> {
     window.__simpleChatEmbedLeadCaptured = false;
     visitorInfo = null;
     chatID = null;
+    booking.reset();
     ws.close();
     syncCallBtn();
     inputBar.setDisabled(false);
