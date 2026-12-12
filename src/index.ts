@@ -702,13 +702,13 @@ async function init(): Promise<void> {
   function handleWsMessage(data: WsMessageData): void {
     // Only process messages for our room (or broadcasts)
     if (destroyed || (data.room_name && data.room_name !== chatID)) return;
-    if (data.type === 'riley_welcome' && !leadCapture && config.getRileyTicket) {
+    if (data.type === 'riley_welcome' && !leadCapture && config.getRileyTicket && typeof data.text === 'string') {
       // Lead forms use the hub's request_greeting flow instead.
-      welcomeMessage = 'Welcome back, is this about the bot you built for your site?';
+      welcomeMessage = data.text;
       saveMessage(welcomeMessage, 'bot', 'welcomeMessage');
       return loadMessages(true);
     }
-    if (data.type === 'show_booking') return booking.show(data);
+    if (data.type === 'show_booking' && config.getRileyTicket) return booking.show(data);
 
     // Error message
     if (data.message_type === 'error_message') {
@@ -1224,7 +1224,10 @@ async function init(): Promise<void> {
   }
 
   async function startAnonymousChat(reset = false): Promise<void> {
-    const visitor = await createVisitor(null, null, null, null, config).catch(() => null);
+    const visitor = await createVisitor(null, null, null, null, config).catch(() => {
+      console.warn('[Memox] createVisitor failed');
+      return null;
+    });
     if (destroyed) return;
     if (visitor) {
       visitorInfo = visitor;

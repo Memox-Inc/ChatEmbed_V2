@@ -37,6 +37,7 @@ export interface CallSession {
 export type TranscriptSpeaker = 'agent' | 'visitor' | 'system';
 
 export interface CreateCallSessionOptions {
+  booking?: boolean;
   init: VoiceInit;
   deps: SessionDeps;
   /** `code` is the raw WebSocket close code, set only when the server closed the socket. */
@@ -144,7 +145,7 @@ export function createCallSession(o: CreateCallSessionOptions): CallSession {
     if (!data || typeof data !== 'object') return;
     switch (data.type) {
       case 'show_booking':
-        booking.show(data);
+        if (o.booking) booking.show(data);
         break;
       case 'audio':
         if (typeof data.pcm === 'string') {

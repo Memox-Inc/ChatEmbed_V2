@@ -577,9 +577,9 @@ describe('chat booking relay', () => {
   const reply = (detail: unknown) => window.dispatchEvent(new CustomEvent('memox-chat:booking-status', { detail }));
 
   it('isolates two widgets, strips unrelated fields and detaches on destroy', async () => {
-    await boot();
+    await boot({ getRileyTicket: async () => '' });
     const first = window.MemoxChatWidget!;
-    await boot();
+    await boot({ getRileyTicket: async () => '' });
     const [a, b] = m.chats;
     const shown = vi.fn();
     window.addEventListener('memox-chat:show-booking', shown, { once: true });
@@ -595,6 +595,15 @@ describe('chat booking relay', () => {
     expect(JSON.stringify(m.capture.mock.calls)).not.toContain('secret');
   });
 
+  it('keeps booking data off pages without opt-in', async () => {
+    await boot();
+    const shown = vi.fn();
+    window.addEventListener('memox-chat:show-booking', shown);
+    m.chats[0].receive(request);
+    window.removeEventListener('memox-chat:show-booking', shown);
+    expect(shown).not.toHaveBeenCalled();
+  });
+
   it('does not synthesize a status when the host ignores the request', async () => {
     await boot();
     m.chats[0].receive(request);
@@ -605,9 +614,9 @@ describe('chat booking relay', () => {
 it('replaces the cold welcome only on hub verification, keeping a single bubble', async () => {
   await boot({ getRileyTicket: async () => 'proof' });
   expect(messages().textContent).toContain('Cold welcome');
-  m.chats[0].receive({ type: 'riley_welcome' });
-  m.chats[0].receive({ type: 'riley_welcome' });
+  m.chats[0].receive({ type: 'riley_welcome', text: 'Welcome back from the hub' });
+  m.chats[0].receive({ type: 'riley_welcome', text: 'Welcome back from the hub' });
   expect(messages().textContent).not.toContain('Cold welcome');
   expect(messages().textContent?.match(/Welcome back/g)).toHaveLength(1);
-  expect(messages().textContent).toContain('is this about the bot you built for your site?');
+  expect(messages().textContent).toContain('Welcome back from the hub');
 });

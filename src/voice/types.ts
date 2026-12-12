@@ -39,6 +39,7 @@ export interface AudioOut {
 export type VoiceEventName = 'voice_call_started' | 'voice_call_ended' | 'voice_call_failed';
 
 export interface StartCallOptions {
+  booking?: boolean;
   container: HTMLElement;
   /**
    * The AudioContext the call uses, created and resumed by the chat bundle

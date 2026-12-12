@@ -6,6 +6,7 @@ import { collectBrowserMetadata } from './browser-metadata';
 export type MessageHandler = (data: WsMessageData) => void;
 
 export interface WsMessageData extends BookingFrame {
+  text?: string;
   room_name?: string;
   message_type?: string;
   sender_type?: string;
@@ -83,12 +84,13 @@ export class WebSocketManager {
 
       socket.onmessage = (event: MessageEvent) => {
         if (this.socket !== socket) return;
+        let data: WsMessageData;
         try {
-          const data = JSON.parse(event.data) as WsMessageData;
-          this.onMessage(data);
+          data = JSON.parse(event.data);
         } catch {
-          console.error('Failed to parse WS message');
+          return console.error('[Memox] Invalid JSON');
         }
+        this.onMessage(data);
       };
 
       socket.onclose = () => {

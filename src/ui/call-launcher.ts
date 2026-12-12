@@ -176,7 +176,7 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
   }
 
   async function run(id: number, attempt: number): Promise<void> {
-    // Both start inside the tap's task; init is ALWAYS fresh (a call token is single-use).
+    // Module load starts on tap. Fresh init waits up to 2s for optional builder proof.
     const initP = fetchVoiceInit(o.embedId, o.apiBase, o.getRileyTicket);
     const modP: Promise<VoiceModule> = o.scriptSrc
       ? loadVoiceModule(o.scriptSrc)
@@ -198,6 +198,7 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
         container: host as HTMLElement,
         audioContext: audioCtx ?? undefined,
         init,
+        booking: !!o.getRileyTicket,
         businessName: o.businessName,
         onClose: () => close(true),
         onRetry: () => {

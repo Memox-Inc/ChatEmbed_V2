@@ -35,7 +35,7 @@ class FakeSocket {
 
 const INIT: VoiceInit = { wsUrl: 'wss://hub.test/ws/voice/web-call/?session_token=t', maxCallSeconds: 180, widget: true, recorded: false };
 
-function setup(opts: { micError?: unknown; blockedInApp?: boolean; holdMic?: boolean } = {}) {
+function setup(opts: { booking?: boolean; micError?: unknown; blockedInApp?: boolean; holdMic?: boolean } = {}) {
   const sockets: FakeSocket[] = [];
   let onFrame: ((pcm: ArrayBuffer) => void) | null = null;
   let onLost: (() => void) | null = null;
@@ -68,6 +68,7 @@ function setup(opts: { micError?: unknown; blockedInApp?: boolean; holdMic?: boo
   const lines: Array<{ speaker: string; text: string }> = [];
   const ticks: number[] = [];
   const session = createCallSession({
+    booking: opts.booking,
     init: INIT,
     deps,
     onState: (s, r, c) => {
@@ -428,7 +429,7 @@ describe('createCallSession', () => {
 });
 
 it('relays only the active booking, including a synchronous host reply, and stops on hangup', async () => {
-  const t = setup();
+  const t = setup({ booking: true });
   await live(t);
   const socket = t.sockets[0];
   const request = { type: 'show_booking', request_id: 'one', name: 'Demo', email: 'a@example.test', booking_token: 'secret' };
@@ -448,4 +449,15 @@ it('relays only the active booking, including a synchronous host reply, and stop
   expect(shown).toHaveBeenCalledOnce();
   expect(socket.sent).toEqual([loaded, { ...booked, request_id: 'two' }, { type: 'end' }]);
   expect(t.lines).toEqual([]);
+});
+
+it('does not relay voice booking data without host opt-in', async () => {
+  const t = setup();
+  await live(t);
+  const shown = vi.fn();
+  window.addEventListener('memox-chat:show-booking', shown);
+  t.sockets[0].message({ type: 'show_booking', request_id: 'a', name: 'Demo', email: 'a@example.test', booking_token: 'secret' });
+  window.removeEventListener('memox-chat:show-booking', shown);
+  t.session.end();
+  expect(shown).not.toHaveBeenCalled();
 });
