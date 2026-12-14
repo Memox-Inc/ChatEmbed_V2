@@ -30,13 +30,18 @@ const wsSend = vi.fn();
 vi.mock('./connection/websocket-manager', () => ({
   WebSocketManager: vi.fn().mockImplementation((_config: unknown, onMessage: (data: Frame) => void) => {
     capturedOnMessage = onMessage;
-    return {
-      connected: true,
+    // connectWebSocket() returns early while connected is true, and that early return skips the
+    // code that restores chatID from the stored session. Start disconnected; connect() flips it.
+    const ws = {
+      connected: false,
       readyState: 1, // OPEN
-      connect: vi.fn(),
+      connect: vi.fn(() => {
+        ws.connected = true;
+      }),
       send: wsSend,
       close: vi.fn(),
     };
+    return ws;
   }),
 }));
 
@@ -175,8 +180,24 @@ describe('a rep reply starts the handover (MMX-1893)', () => {
     expect(root.querySelector('.mcx-typing-dots')).toBeNull();
     expect(joinedCount()).toBe(1);
 
+    expect((root.querySelector('textarea.mcx-textarea') as HTMLTextAreaElement).disabled).toBe(false);
     visitorSends(root, 'still there?');
     expect(wsSend).toHaveBeenCalledTimes(2);
+  });
+
+  it('a handover_message naming a different rep after a rep-first takeover adds that rep\'s notice', async () => {
+    await boot();
+    capturedOnMessage!(repFrame('Hi, Dana here'));
+    capturedOnMessage!({ ...handoverFrame(), assigned_user_name: 'Sam' });
+    expect(joinedCount()).toBe(1);
+    expect(stored().filter((m) => m.text === 'Sam has joined the conversation')).toHaveLength(1);
+  });
+
+  it('a bot frame after the takeover is not rendered', async () => {
+    await boot();
+    capturedOnMessage!(repFrame('Hi, Dana here'));
+    capturedOnMessage!(botFrame('Late bot answer'));
+    expect(stored().some((m) => m.text === 'Late bot answer')).toBe(false);
   });
 
   it('typing bubble pending, then a rep message: bubble gone and the visitor can send again', async () => {
@@ -184,6 +205,11 @@ describe('a rep reply starts the handover (MMX-1893)', () => {
     visitorSends(root, 'hello?');
     capturedOnMessage!(repFrame('Hi, Dana here'));
     expect(root.querySelector('.mcx-typing-dots')).toBeNull();
+    expect(stored().some((m) => m.text === '')).toBe(false);
+    const msgs = stored();
+    const joinIdx = msgs.findIndex((m) => m.text === JOINED);
+    expect(joinedCount()).toBe(1);
+    expect(msgs[joinIdx + 1].sender).toBe('sales_rep');
     visitorSends(root, 'thanks');
     expect(wsSend).toHaveBeenCalledTimes(2);
   });

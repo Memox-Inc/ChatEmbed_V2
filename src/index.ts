@@ -250,10 +250,6 @@ async function init(): Promise<void> {
   let visitorInfo: VisitorInfo | null = null;
   let chatID: string | null = null;
   let isHandoverActive = false;
-  // MMX-1893: true when a rep's reply (not a handover_message frame) started the
-  // handover and already pushed the "has joined" notice. The handover_message
-  // frame that follows must not push a second one.
-  let joinNoticeShownByRep = false;
   // MMX-551: signed R2/S3 URL for the assigned sales rep's profile
   // photo. Captured from the handover_message WS frame and reused on
   // every subsequent rep text message in the session so the avatar
@@ -761,12 +757,13 @@ async function init(): Promise<void> {
         || (typeof data.sender === 'object' ? data.sender?.name : null)
         || data.sender_name
         || String(data.sender || 'Sales Representative');
-      // MMX-1893: a rep's reply may already have announced this handover.
-      if (joinNoticeShownByRep) {
-        joinNoticeShownByRep = false;
-      } else {
+      // MMX-1893: a rep's reply may already have announced this rep (the check reads the
+      // store, so it survives a reload); a different rep is still announced.
+      const joinedText = `${senderName} has joined the conversation`;
+      const lastJoined = sessionStore.getMessages().filter((m) => m.notificationType === 'joined').pop();
+      if (lastJoined?.text !== joinedText) {
         sessionStore.pushMessage({
-          text: `${senderName} has joined the conversation`,
+          text: joinedText,
           sender: 'system',
           isWelcomeMessage: false,
           isSystemNotification: true,
@@ -877,7 +874,6 @@ async function init(): Promise<void> {
       // typing state is cleared.
       if (!isHandoverActive) {
         isHandoverActive = true;
-        joinNoticeShownByRep = true;
         sessionStore.updateSession({ handoverOccurred: true });
         hideHandoffStatus();
         clearPendingBotTyping();
@@ -1021,7 +1017,6 @@ async function init(): Promise<void> {
     sessionStore.clearMessages();
     renderedCount = 0;
     isHandoverActive = wasHandover || sessionHandover;
-    joinNoticeShownByRep = false;
 
     setupChatInput();
     // Welcome message only renders when leadCapture is off — when the form
@@ -1110,7 +1105,6 @@ async function init(): Promise<void> {
 
     sessionStore.clearAll();
     isHandoverActive = false;
-    joinNoticeShownByRep = false;
     currentRepPhotoUrl = null;
     isFormShowing = false;
     window.__simpleChatEmbedLeadCaptured = false;
