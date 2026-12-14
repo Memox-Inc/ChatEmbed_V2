@@ -646,6 +646,24 @@ async function init(): Promise<void> {
     inputBar.setBotResponding(responding);
   }
 
+  // MMX-1893: once a human owns the chat no bot reply will come, so a pending
+  // typing bubble (what handleSend pushes) would stay forever and keep the
+  // input locked. Drop it from storage and DOM (as the AI branch does) and unlock.
+  function clearPendingBotTyping(): void {
+    const msgs = sessionStore.getMessages();
+    const last = msgs[msgs.length - 1];
+    if (last && last.text === '' && (last.sender === 'bot' || last.sender === 'ai')) {
+      msgs.pop();
+      sessionStore.setMessages(msgs);
+      const groups = messagesEl.querySelectorAll('.mcx-msg-group');
+      if (groups.length > 0) {
+        groups[groups.length - 1].remove();
+        renderedCount = Math.max(0, renderedCount - 1);
+      }
+    }
+    setBotResponding(false);
+  }
+
   async function connectWebSocket(): Promise<void> {
     if (ws.connected) return;
 
@@ -725,6 +743,7 @@ async function init(): Promise<void> {
       // A rep is actually here, so the "waiting" strip has done its job. This
       // is still the only moment a human's presence is asserted.
       hideHandoffStatus();
+      clearPendingBotTyping();
 
       // MMX-551: stash the rep's signed photo URL so every subsequent
       // 'sales_rep' message bubble renders the actual avatar. Empty
@@ -738,14 +757,20 @@ async function init(): Promise<void> {
         || (typeof data.sender === 'object' ? data.sender?.name : null)
         || data.sender_name
         || String(data.sender || 'Sales Representative');
-      sessionStore.pushMessage({
-        text: `${senderName} has joined the conversation`,
-        sender: 'system',
-        isWelcomeMessage: false,
-        isSystemNotification: true,
-        notificationType: 'joined',
-        created_at: formatTimeStamp(data.created_at || new Date().toISOString()),
-      });
+      // MMX-1893: a rep's reply may already have announced this rep (the check reads the
+      // store, so it survives a reload); a different rep is still announced.
+      const joinedText = `${senderName} has joined the conversation`;
+      const lastJoined = sessionStore.getMessages().filter((m) => m.notificationType === 'joined').pop();
+      if (lastJoined?.text !== joinedText) {
+        sessionStore.pushMessage({
+          text: joinedText,
+          sender: 'system',
+          isWelcomeMessage: false,
+          isSystemNotification: true,
+          notificationType: 'joined',
+          created_at: formatTimeStamp(data.created_at || new Date().toISOString()),
+        });
+      }
       loadMessages();
       return;
     }
@@ -841,10 +866,31 @@ async function init(): Promise<void> {
         currentRepPhotoUrl = data.sender_photo_url;
       }
 
+      const repName = (typeof data.sender === 'string' ? data.sender : data.sender_name) || 'Sales Representative';
+
+      // MMX-1893: a rep who replies without opening the chat claims it by
+      // replying; the handover_message frame can arrive much later. Start the
+      // handover now so the visitor sees the join notice first and the bot
+      // typing state is cleared.
+      if (!isHandoverActive) {
+        isHandoverActive = true;
+        sessionStore.updateSession({ handoverOccurred: true });
+        hideHandoffStatus();
+        clearPendingBotTyping();
+        sessionStore.pushMessage({
+          text: `${repName} has joined the conversation`,
+          sender: 'system',
+          isWelcomeMessage: false,
+          isSystemNotification: true,
+          notificationType: 'joined',
+          created_at: formatTimeStamp(data.created_at || new Date().toISOString()),
+        });
+      }
+
       sessionStore.pushMessage({
         text: content,
         sender: 'sales_rep',
-        senderName: (typeof data.sender === 'string' ? data.sender : data.sender_name) || 'Sales Representative',
+        senderName: repName,
         senderPhotoUrl: currentRepPhotoUrl || undefined,
         isWelcomeMessage: false,
         created_at: formatTimeStamp(data.created_at || new Date().toISOString()),
