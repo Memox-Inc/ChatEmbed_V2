@@ -128,12 +128,6 @@ export class SessionStore {
     );
   }
 
-  hasExistingSession(): boolean {
-    const msgs = this.getMessages();
-    const session = this.getSession();
-    return msgs.length > 0 && session !== null;
-  }
-
   /**
    * True only if the visitor has actually exchanged messages with the
    * server in this cached session — i.e. the localStorage state is more

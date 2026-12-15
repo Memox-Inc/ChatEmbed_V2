@@ -416,7 +416,10 @@ async function init(): Promise<void> {
 
   function showHandoffStatus(paused = false): void {
     hideHandoffStatus();
-    handoffStatusEl = createHandoffStatusStrip(paused ? 'Our team will reply shortly' : undefined);
+    const contact = !isFormShowing && !sessionStore.getLeads().length;
+    handoffStatusEl = createHandoffStatusStrip(paused
+      ? 'Our team will reply shortly.' + (contact ? ' You can leave your email here.' : '')
+      : undefined);
     widget.insertBefore(handoffStatusEl, inputBar.container);
   }
 
@@ -1294,26 +1297,23 @@ async function init(): Promise<void> {
 
   // --- Initial load ---
   function maybeShowLeadCapture(): void {
+    // A paused visitor can have submitted a lead even on an anonymous site.
+    // Retain the room owner when pricing resumes. A welcome alone has no server room.
+    const session = sessionStore.getSession();
+    if (session?.visitorInfo && (sessionStore.hasServerSyncedMessages() || sessionStore.getLeads().length)) {
+      window.__simpleChatEmbedLeadCaptured = true;
+      visitorInfo = session.visitorInfo;
+      isHandoverActive = !!session.handoverOccurred;
+      setupChatInput();
+      loadMessages();
+      setTimeout(forceScrollToBottom, 200);
+      connectWebSocket();
+      return;
+    }
     if (!leadCapture && !aiPaused) {
       window.__simpleChatEmbedLeadCaptured = true;
       setupChatInput();
-
       void startAnonymousChat();
-      return;
-    }
-
-    // Existing session? Skip form
-    if (sessionStore.hasExistingSession()) {
-      window.__simpleChatEmbedLeadCaptured = true;
-      const session = sessionStore.getSession();
-      if (session) {
-        visitorInfo = session.visitorInfo || null;
-        if (session.handoverOccurred) isHandoverActive = true;
-      }
-      setupChatInput();
-      loadMessages();
-      setTimeout(() => forceScrollToBottom(), 200);
-      connectWebSocket();
       return;
     }
 
@@ -1328,7 +1328,7 @@ async function init(): Promise<void> {
 
   function checkAndAutoConnect(): void {
     const session = sessionStore.getSession();
-    if (session?.chatID && session?.visitorInfo) {
+    if (!isFormShowing && session?.chatID && session.visitorInfo) {
       visitorInfo = session.visitorInfo;
       if (!ws.connected) connectWebSocket();
     }

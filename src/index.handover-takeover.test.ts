@@ -157,6 +157,29 @@ describe('a rep reply starts the handover (MMX-1893)', () => {
     expect(stored().slice(-1)[0]?.text).toBe('Happy to help');
   });
 
+  it('keeps the submitted visitor when the site returns to anonymous mode', async () => {
+    localStorage.setItem('simple-chat-leads', '[{}]');
+    localStorage.setItem('simple-chat-session', JSON.stringify({
+      chatID: ROOM, visitorInfo: { id: 'known', name: 'Known' }, timestamp: new Date().toISOString(),
+    }));
+    await boot(false);
+    expect(JSON.parse(localStorage.getItem('simple-chat-session')!).visitorInfo.id).toBe('known');
+  });
+
+  it('offers a reply address in the existing chat on a live pause', async () => {
+    const root = await boot(false);
+    capturedOnMessage!({ type: 'ai_paused', room_name: ROOM });
+    expect(root.textContent).toContain('leave your email');
+    expect(root.querySelector('textarea')!.disabled).toBe(false);
+  });
+
+  it('a welcome alone does not skip paused contact capture', async () => {
+    localStorage.setItem('simple-chat-messages', JSON.stringify([{ text: 'Hi', isWelcomeMessage: true }]));
+    vi.mocked((await import('./connection/init')).fetchInitConfig).mockResolvedValueOnce({ aiPaused: true });
+    const root = await boot(false);
+    expect(root.querySelector('.mcx-lead-conv')).toBeTruthy();
+  });
+
   it('a resumed AI reply clears the pause and restores normal typing', async () => {
     const root = await boot();
     capturedOnMessage!({ message_type: 'ai_paused', room_name: ROOM });
