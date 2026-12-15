@@ -138,6 +138,20 @@ describe('a rep reply starts the handover (MMX-1893)', () => {
     localStorage.clear();
   });
 
+  it('paints the complete reply when completion beats the animation frame (MMX-1905)', async () => {
+    const root = await boot(false);
+    visitorSends(root, 'Can you help?');
+    capturedOnMessage!(botFrame('Yep,'));
+    capturedOnMessage!(botFrame(' we answer **after hours**.'));
+    capturedOnMessage!({ ...botFrame(''), is_complete: true });
+
+    expect(stored().slice(-1)[0]?.text).toBe('Yep, we answer **after hours**.');
+    const bubbles = root.querySelectorAll('.mcx-bubble--bot');
+    expect(bubbles[bubbles.length - 1].textContent).toContain('Yep, we answer after hours.');
+    expect(bubbles[bubbles.length - 1].querySelector('strong')?.textContent).toBe('after hours');
+    expect(root.querySelector('textarea')!.disabled).toBe(false);
+  });
+
   it('a pause unlocks only its room, preserves the message and allows human replies', async () => {
     const root = await boot();
     visitorSends(root, 'Still there?');
