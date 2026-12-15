@@ -20,7 +20,7 @@ import type {
   LeadCaptureField,
   PhoneFieldOptions,
 } from '../../config/types';
-import { sanitizeInput } from '../../utils/dom';
+import { el, sanitizeInput } from '../../utils/dom';
 import { validateField, normalizePhoneE164 } from './validation';
 import { createPhoneInput, type PhoneInputHandle } from './phone-input';
 import { countryByCode } from './country-data';
@@ -108,23 +108,23 @@ function createMultiStepLeadForm(
   const phoneHandles: Map<string, PhoneInputHandle> = new Map();
   let currentStep = 0;
 
-  const wrapper = document.createElement('div');
+  const wrapper = el('div');
   wrapper.className = 'mcx-lead-conv';
 
-  const dotsRow = document.createElement('div');
+  const dotsRow = el('div');
   dotsRow.className = 'mcx-lead-dots';
   for (let i = 0; i < fields.length; i++) {
-    const dot = document.createElement('div');
+    const dot = el('div');
     dot.className = 'mcx-lead-dot' + (i === 0 ? ' mcx-lead-dot--active' : '');
     dotsRow.appendChild(dot);
   }
   wrapper.appendChild(dotsRow);
 
-  const msgsArea = document.createElement('div');
+  const msgsArea = el('div');
   msgsArea.className = 'mcx-lead-msgs';
   wrapper.appendChild(msgsArea);
 
-  const inputArea = document.createElement('div');
+  const inputArea = el('div');
   inputArea.className = 'mcx-lead-input-area';
   wrapper.appendChild(inputArea);
 
@@ -140,7 +140,7 @@ function createMultiStepLeadForm(
   function addBotBubble(text: string): void {
     const theme = config.theme || {};
     const strokeColor = theme.botAvatarSvgColor || theme.primary || '#6366f1';
-    const group = document.createElement('div');
+    const group = el('div');
     group.className = 'mcx-msg-group';
     group.innerHTML = `
       <div class="mcx-avatar mcx-avatar--bot">
@@ -161,7 +161,7 @@ function createMultiStepLeadForm(
   }
 
   function addUserBubble(text: string): void {
-    const group = document.createElement('div');
+    const group = el('div');
     group.className = 'mcx-msg-group mcx-msg-group--user';
     const initial = (text.charAt(0) || '?').toUpperCase();
     group.innerHTML = `
@@ -187,7 +187,7 @@ function createMultiStepLeadForm(
   function renderInputForStep(field: LeadCaptureField): void {
     inputArea.innerHTML = '';
 
-    const labelEl = document.createElement('div');
+    const labelEl = el('div');
     labelEl.className = 'mcx-lead-field-label';
     labelEl.innerHTML = `${sanitizeInput(field.label)}${field.required ? ' <span style="color:var(--err)">*</span>' : ' <span class="mcx-lead-optional">optional</span>'}`;
     inputArea.appendChild(labelEl);
@@ -201,7 +201,7 @@ function createMultiStepLeadForm(
       inputArea.appendChild(phoneHandle.container);
       inputEl = phoneHandle.input;
     } else {
-      inputEl = document.createElement('input');
+      inputEl = el('input');
       inputEl.type = field.type === 'email' ? 'email' : (field.type === 'number' ? 'tel' : 'text');
       if (field.type === 'number') inputEl.inputMode = 'numeric';
       inputEl.placeholder = field.label;
@@ -209,17 +209,17 @@ function createMultiStepLeadForm(
       inputArea.appendChild(inputEl);
     }
 
-    const errorEl = document.createElement('div');
+    const errorEl = el('div');
     errorEl.className = 'mcx-lead-field-error';
     inputArea.appendChild(errorEl);
 
     const isLast = currentStep === fields.length - 1;
-    const btn = document.createElement('button');
+    const btn = el('button');
     btn.className = 'mcx-lead-submit';
     btn.textContent = isLast ? 'Get Started →' : 'Continue →';
     inputArea.appendChild(btn);
 
-    const helpEl = document.createElement('div');
+    const helpEl = el('div');
     helpEl.className = 'mcx-lead-help';
     helpEl.textContent = `Step ${currentStep + 1} of ${fields.length}`;
     inputArea.appendChild(helpEl);
@@ -260,7 +260,7 @@ function createMultiStepLeadForm(
         // Tear down any open picker overlay before swapping the form area.
         phoneHandles.forEach(h => h.closePicker());
         inputArea.innerHTML = '';
-        const success = document.createElement('div');
+        const success = el('div');
         success.style.cssText = 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center';
         success.innerHTML = `
           <div style="width:44px;height:44px;border-radius:50%;background:rgba(5,150,105,.12);display:flex;align-items:center;justify-content:center">
@@ -309,10 +309,10 @@ function createSingleStepLeadForm(
   fields: LeadCaptureField[],
   onComplete: (lead: LeadData | null) => void,
 ): HTMLDivElement {
-  const wrapper = document.createElement('div');
+  const wrapper = el('div');
   wrapper.className = 'mcx-lead-conv mcx-lead-conv--single';
 
-  const head = document.createElement('div');
+  const head = el('div');
   head.className = 'mcx-lead-single-head';
   head.innerHTML = `
     <h3 class="mcx-lead-single-title">Let's get started</h3>
@@ -320,7 +320,7 @@ function createSingleStepLeadForm(
   `;
   wrapper.appendChild(head);
 
-  const fieldsBox = document.createElement('div');
+  const fieldsBox = el('div');
   fieldsBox.className = 'mcx-lead-single-fields';
   wrapper.appendChild(fieldsBox);
 
@@ -334,10 +334,10 @@ function createSingleStepLeadForm(
   }> = [];
 
   for (const f of fields) {
-    const block = document.createElement('div');
+    const block = el('div');
     block.className = 'mcx-lead-single-block';
 
-    const label = document.createElement('div');
+    const label = el('div');
     label.className = 'mcx-lead-field-label';
     label.innerHTML = `${sanitizeInput(f.label)}${f.required ? ' <span style="color:var(--p,#8349ff)">*</span>' : ' <span class="mcx-lead-optional">optional</span>'}`;
     block.appendChild(label);
@@ -349,14 +349,14 @@ function createSingleStepLeadForm(
       block.appendChild(phone.container);
       input = phone.input;
     } else {
-      input = document.createElement('input');
+      input = el('input');
       input.type = f.type === 'email' ? 'email' : (f.type === 'number' ? 'tel' : 'text');
       if (f.type === 'number') input.inputMode = 'numeric';
       input.placeholder = '';
       input.className = 'mcx-form-input';
       block.appendChild(input);
     }
-    const errEl = document.createElement('div');
+    const errEl = el('div');
     errEl.className = 'mcx-lead-field-error';
     block.appendChild(errEl);
 
@@ -370,13 +370,13 @@ function createSingleStepLeadForm(
     });
   }
 
-  const submitRow = document.createElement('div');
+  const submitRow = el('div');
   submitRow.className = 'mcx-lead-single-submit-row';
-  const btn = document.createElement('button');
+  const btn = el('button');
   btn.className = 'mcx-lead-submit';
   btn.textContent = 'Get started →';
   submitRow.appendChild(btn);
-  const helper = document.createElement('div');
+  const helper = el('div');
   helper.className = 'mcx-lead-help';
   helper.textContent = 'By continuing you agree to our terms.';
   submitRow.appendChild(helper);

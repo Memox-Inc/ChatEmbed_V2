@@ -1,6 +1,6 @@
 import type { ChatEmbedConfig, StoredMessage, WelcomeMessageStyle } from '../../config/types';
 import { markdownToHtml } from './markdown-renderer';
-import { escapeHtml } from '../../utils/dom';
+import { el, escapeHtml } from '../../utils/dom';
 import { isSafeImageUrl } from '../../utils/url';
 
 export interface BubbleRefs {
@@ -14,7 +14,7 @@ function createAvatar(
   photoUrl?: string,
 ): HTMLDivElement {
   const theme = config.theme || {};
-  const av = document.createElement('div');
+  const av = el('div');
   av.className = `mcx-avatar mcx-avatar--${sender}`;
 
   if (sender === 'user') {
@@ -40,7 +40,7 @@ function createAvatar(
     // backend but we still want defense-in-depth against attribute
     // escape via a stray `"` in a presigned query string.
     if (photoUrl && isSafeImageUrl(photoUrl)) {
-      const img = document.createElement('img');
+      const img = el('img');
       img.src = photoUrl;
       img.alt = '';
       img.style.position = 'absolute';
@@ -65,7 +65,7 @@ function createAvatar(
       // Build via DOM API instead of innerHTML — an attacker-controlled
       // backend response carrying a URL with a stray `"` would otherwise
       // escape the src attribute and inject HTML into the shadow root.
-      const img = document.createElement('img');
+      const img = el('img');
       img.src = bIcon.botAvatarUrl;
       img.alt = 'Bot';
       img.style.width = bIcon.svgWidth || '14px';
@@ -94,7 +94,7 @@ export function createMessageBubble(
   welcomeMessageStyle?: WelcomeMessageStyle,
 ): BubbleRefs {
   const theme = config.theme || {};
-  const container = document.createElement('div');
+  const container = el('div');
   container.className = `mcx-msg-group${msg.sender === 'user' ? ' mcx-msg-group--user' : ''}`;
 
   const avatar = createAvatar(
@@ -102,11 +102,11 @@ export function createMessageBubble(
     config,
     msg.sender === 'sales_rep' ? msg.senderPhotoUrl : undefined,
   );
-  const bubble = document.createElement('div');
+  const bubble = el('div');
   bubble.className = 'mcx-msg-stack';
   if (msg.sender === 'user') bubble.classList.add('mcx-msg-stack--user');
 
-  const msgDiv = document.createElement('div');
+  const msgDiv = el('div');
   msgDiv.className = `mcx-bubble mcx-bubble--${msg.sender === 'ai' ? 'bot' : msg.sender}`;
 
   let contentWrapper: HTMLDivElement | undefined;
@@ -115,12 +115,12 @@ export function createMessageBubble(
   if (msg.text === '' && isLast) {
     msgDiv.innerHTML = '<div class="mcx-typing-dots"><span class="mcx-td"></span><span class="mcx-td"></span><span class="mcx-td"></span></div>';
   } else if (msg.sender === 'bot' || msg.sender === 'ai') {
-    contentWrapper = document.createElement('div');
+    contentWrapper = el('div');
     let html = markdownToHtml(msg.text, theme.botText);
 
     // Apply welcome message styles
     if (msg.isWelcomeMessage && welcomeMessageStyle) {
-      const temp = document.createElement('div');
+      const temp = el('div');
       temp.innerHTML = html;
       const ps = temp.querySelectorAll('p');
       if (welcomeMessageStyle.lineHeight) {
@@ -145,7 +145,7 @@ export function createMessageBubble(
     }
     msgDiv.appendChild(contentWrapper);
   } else if (msg.sender === 'sales_rep') {
-    contentWrapper = document.createElement('div');
+    contentWrapper = el('div');
     const messageText = escapeHtml(msg.text).replace(/\n/g, '<br>');
     let senderName = 'Sales Representative';
     if (msg.senderName) {
@@ -156,7 +156,7 @@ export function createMessageBubble(
       `<div class="mcx-rep-name">~ ${senderName}</div>${messageText}`;
     msgDiv.appendChild(contentWrapper);
   } else {
-    contentWrapper = document.createElement('div');
+    contentWrapper = el('div');
     contentWrapper.innerHTML = escapeHtml(msg.text).replace(/\n/g, '<br>');
     msgDiv.appendChild(contentWrapper);
   }
@@ -165,7 +165,7 @@ export function createMessageBubble(
 
   // Timestamp
   if (!msg.isWelcomeMessage && msg.created_at) {
-    const ts = document.createElement('div');
+    const ts = el('div');
     ts.className = 'mcx-timestamp';
     if (msg.sender === 'user') ts.classList.add('mcx-timestamp--right');
     ts.textContent = msg.created_at;
