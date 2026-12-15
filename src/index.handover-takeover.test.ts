@@ -39,7 +39,7 @@ vi.mock('./connection/websocket-manager', () => ({
         ws.connected = true;
       }),
       send: wsSend,
-      close: vi.fn(),
+      close: vi.fn(() => { ws.connected = false; }),
     };
     return ws;
   }),
@@ -77,10 +77,10 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
-async function boot(): Promise<ShadowRoot> {
+async function boot(leadCapture = true): Promise<ShadowRoot> {
   window.MemoxChatConfig = {
     embedId: 'emb_handover_takeover_test',
-    leadCapture: true,
+    leadCapture,
   } as unknown as typeof window.MemoxChatConfig;
   await import('./index');
   await flush();
@@ -136,6 +136,92 @@ describe('a rep reply starts the handover (MMX-1893)', () => {
   afterEach(() => {
     document.querySelectorAll('#memox-chat-embed-host').forEach((el) => el.remove());
     localStorage.clear();
+  });
+
+  it('a pause unlocks only its room, preserves the message and allows human replies', async () => {
+    const root = await boot();
+    visitorSends(root, 'Still there?');
+    const pause = { type: 'ai_paused', reason: 'cap', room_name: ROOM };
+    capturedOnMessage!({ ...pause, room_name: 'other' });
+    capturedOnMessage!({ type: 'ai_paused', reason: 'cap' });
+    expect(root.querySelector('textarea')!.disabled).toBe(true);
+    capturedOnMessage!(pause);
+    capturedOnMessage!(pause);
+    expect(root.querySelector('textarea')!.disabled).toBe(false);
+    expect(stored().slice(-1)[0]?.text).toBe('Still there?');
+    expect(root.querySelectorAll('.mcx-handoff-status')).toHaveLength(1);
+    expect(root.textContent).toContain('Our team will reply shortly');
+    visitorSends(root, 'Follow up');
+    expect(root.querySelector('textarea')!.disabled).toBe(false);
+    capturedOnMessage!(repFrame('Happy to help'));
+    expect(root.querySelector('.mcx-handoff-status')).toBeNull();
+    expect(stored().slice(-1)[0]?.text).toBe('Happy to help');
+  });
+
+  it('retries anonymous visitor creation instead of restoring an offline placeholder', async () => {
+    localStorage.setItem('simple-chat-session', JSON.stringify({
+      chatID: ROOM, visitorInfo: { id: 'offline_123', name: 'Anonymous' },
+    }));
+    await boot(false);
+    expect(JSON.parse(localStorage.getItem('simple-chat-session')!).visitorInfo.id).toBe('v_test');
+  });
+
+  it('does not carry a pause over to a fresh room', async () => {
+    const root = await boot(false);
+    capturedOnMessage!({ type: 'ai_paused', room_name: ROOM });
+    expect(root.querySelector('.mcx-handoff-status')).toBeTruthy();
+    Array.from(root.querySelectorAll('button')).find(btn => btn.title === 'Clear session & restart')!.click();
+    await flush();
+    expect(root.querySelector('.mcx-handoff-status')).toBeNull();
+    expect(root.querySelector('.mcx-lead-conv')).toBeNull();
+    const room = JSON.parse(localStorage.getItem('simple-chat-session')!).chatID;
+    expect(room).toBeTruthy();
+    expect(room).not.toBe(ROOM);
+    capturedOnMessage!({ type: 'ai_paused', room_name: room });
+    expect(root.querySelector('.mcx-handoff-status')).toBeTruthy();
+  });
+
+  it('keeps the submitted visitor when the site returns to anonymous mode', async () => {
+    localStorage.setItem('simple-chat-leads', '[{}]');
+    localStorage.setItem('simple-chat-session', JSON.stringify({
+      chatID: ROOM, visitorInfo: { id: 'known', name: 'Known' }, timestamp: new Date().toISOString(),
+    }));
+    await boot(false);
+    expect(JSON.parse(localStorage.getItem('simple-chat-session')!).visitorInfo.id).toBe('known');
+  });
+
+  it('offers a reply address in the existing chat on a live pause', async () => {
+    const root = await boot(false);
+    capturedOnMessage!({ type: 'ai_paused', room_name: ROOM });
+    expect(root.textContent).toContain('leave your email');
+    expect(root.querySelector('textarea')!.disabled).toBe(false);
+  });
+
+  it('a welcome alone does not skip paused contact capture', async () => {
+    localStorage.setItem('simple-chat-messages', JSON.stringify([{ text: 'Hi', isWelcomeMessage: true }]));
+    vi.mocked((await import('./connection/init')).fetchInitConfig).mockResolvedValueOnce({ aiPaused: true });
+    const root = await boot(false);
+    expect(root.querySelector('.mcx-lead-conv')).toBeTruthy();
+  });
+
+  it('a resumed AI reply clears the pause and restores normal typing', async () => {
+    const root = await boot();
+    capturedOnMessage!({ message_type: 'ai_paused', room_name: ROOM });
+    capturedOnMessage!(botFrame('Welcome back'));
+    expect(root.querySelector('.mcx-handoff-status')).toBeNull();
+    visitorSends(root, 'Another question');
+    expect(root.querySelector('textarea')!.disabled).toBe(true);
+  });
+
+  it('paused init offers a new visitor the lead form even with capture off', async () => {
+    localStorage.clear();
+    window.__simpleChatEmbedLeadCaptured = false;
+    vi.mocked((await import('./connection/init')).fetchInitConfig).mockResolvedValueOnce({
+      aiPaused: true, leadCaptureConfig: { enabled: false, fields: [], variant: 'single_step' },
+    });
+    const root = await boot(false);
+    expect(root.querySelector('.mcx-lead-conv input[type=email]')).toBeTruthy();
+    expect(root.textContent).toContain('Our team will reply shortly');
   });
 
   it('rep message first: one join notice before it, no typing bubble, input stays usable', async () => {

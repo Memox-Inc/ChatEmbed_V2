@@ -500,6 +500,27 @@ describe('lead capture comes before a call', () => {
 });
 
 describe('MemoxChatWidget.startCall and message-sent (MMX-1824)', () => {
+  it('a live pause blocks both the host call API and direct button clicks', async () => {
+    await boot({ voiceInit: PAGE_INIT });
+    const room = JSON.parse(localStorage.getItem('simple-chat-session')!).chatID;
+    const button = callBtn()!;
+    m.chats[m.chats.length - 1].receive({ type: 'ai_paused', room_name: room });
+    expect((window as any).MemoxChatWidget.startCall()).toBe(false);
+    button.click();
+    await flush();
+    expect(m.fetchVoiceInit).not.toHaveBeenCalled();
+  });
+
+  it('a chat pause never hangs up an admitted call', async () => {
+    await boot({ voiceInit: PAGE_INIT });
+    const room = JSON.parse(localStorage.getItem('simple-chat-session')!).chatID;
+    callBtn()!.click();
+    await flush();
+    expect(m.startCall).toHaveBeenCalledTimes(1);
+    m.chats[m.chats.length - 1].receive({ type: 'ai_paused', room_name: room });
+    expect(m.handleEnd).not.toHaveBeenCalled();
+  });
+
   it('startCall returns false without voice', async () => {
     await boot();
     expect((window as any).MemoxChatWidget.startCall()).toBe(false);

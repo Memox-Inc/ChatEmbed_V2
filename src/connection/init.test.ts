@@ -22,6 +22,7 @@ describe('fetchInitConfig', () => {
   it('fetches config from /embed/init with embedId', async () => {
     const mockResponse = {
       embed_id: 'emb_test123',
+      ai_paused_reason: 'cap',
       config: {
         primary_color: '#8349ff',
         launcher: { form_factor: 'round', icon_type: 'bubble' },
@@ -31,6 +32,7 @@ describe('fetchInitConfig', () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify(mockResponse), { status: 200 }));
 
     const result = await fetchInitConfig('emb_test123', 'https://api.memox.io');
+    expect(result.aiPaused).toBe(true);
     expect(result.launcher.form_factor).toBe('round');
     expect(result.attractor_variant).toBe('round+bubble');
     expect(fetchMock.mock.calls[0][0]).toContain('/embed/init');

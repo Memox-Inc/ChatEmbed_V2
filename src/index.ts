@@ -242,6 +242,7 @@ async function init(): Promise<void> {
   // ``true`` when unset so self-hosted callers that omit config get the
   // classic experience.
   const leadCaptureRaw = config.leadCaptureConfig ?? config.leadCapture;
+  let aiPaused = !!serverConfig.aiPaused;
   const leadCapture =
     typeof leadCaptureRaw === 'boolean' ? leadCaptureRaw :
     leadCaptureRaw === undefined ? true :
@@ -365,12 +366,13 @@ async function init(): Promise<void> {
   let callLauncher: CallLauncher | null = null;
   // MMX-1807: with lead capture on, no call until the visitor has given their details (a stored
   // session from an earlier visit counts). The button is hidden, and a tap is ignored as well.
-  const callOwesLead = (): boolean => leadCapture && !(visitorInfo || sessionStore.getSession()?.visitorInfo);
+  const callBlocked = (): boolean => aiPaused || (leadCapture && !(visitorInfo || sessionStore.getSession()?.visitorInfo));
   function syncCallBtn(): void {
     if (!callLauncher) return;
-    const owes = callOwesLead();
-    headerRefs.setCallBtnHidden(owes);
-    if (owes) callLauncher.end();
+    const blocked = callBlocked();
+    headerRefs.setCallBtnHidden(blocked);
+    // A pause blocks new calls. A call already in progress can finish.
+    if (blocked && !aiPaused) callLauncher.end();
   }
   let pageHideHandler: (() => void) | null = null;
   if (
@@ -398,7 +400,7 @@ async function init(): Promise<void> {
       postEvent: (name, props) => analytics.capture(name, props),
     });
     headerRefs.callBtn.addEventListener('click', () => {
-      if (callOwesLead()) return;
+      if (callBlocked()) return;
       callLauncher?.onTap();
     });
     syncCallBtn();
@@ -412,11 +414,13 @@ async function init(): Promise<void> {
   // reload of the message list cannot re-render it away.
   let handoffStatusEl: HTMLDivElement | null = null;
 
-  function showHandoffStatus(): void {
-    if (!handoffStatusEl) handoffStatusEl = createHandoffStatusStrip();
-    if (handoffStatusEl.parentElement !== widget) {
-      widget.insertBefore(handoffStatusEl, inputBar.container);
-    }
+  function showHandoffStatus(paused = false): void {
+    hideHandoffStatus();
+    const contact = !isFormShowing && !sessionStore.getLeads().length;
+    handoffStatusEl = createHandoffStatusStrip(paused
+      ? 'Our team will reply shortly.' + (contact ? ' You can leave your email here.' : '')
+      : undefined);
+    widget.insertBefore(handoffStatusEl, inputBar.container);
   }
 
   function hideHandoffStatus(): void {
@@ -541,7 +545,7 @@ async function init(): Promise<void> {
   // MMX-1824: lets the host page start the voice call from its own button. Same gate as the
   // header button: not mounted, hidden until the lead form is filled, or disabled means no call.
   const startCall = (): boolean => {
-    if (destroyed || !callLauncher || callOwesLead() || callLauncher.active || headerRefs.callBtn.disabled) return false;
+    if (destroyed || !callLauncher || callBlocked() || callLauncher.active || headerRefs.callBtn.disabled) return false;
     if (config.mode !== 'inline' && !chatOpen) handleToggle();
     headerRefs.callBtn.click();
     return true;
@@ -654,6 +658,11 @@ async function init(): Promise<void> {
   // typing bubble (what handleSend pushes) would stay forever and keep the
   // input locked. Drop it from storage and DOM (as the AI branch does) and unlock.
   function clearPendingBotTyping(): void {
+    removeTypingBubble();
+    setBotResponding(false);
+  }
+
+  function removeTypingBubble() {
     const msgs = sessionStore.getMessages();
     const last = msgs[msgs.length - 1];
     if (last && last.text === '' && (last.sender === 'bot' || last.sender === 'ai')) {
@@ -665,7 +674,7 @@ async function init(): Promise<void> {
         renderedCount = Math.max(0, renderedCount - 1);
       }
     }
-    setBotResponding(false);
+    return msgs;
   }
 
   async function connectWebSocket(): Promise<void> {
@@ -708,7 +717,7 @@ async function init(): Promise<void> {
         chatID,
         timestamp: new Date().toISOString(),
       };
-      if (leadCapture && visitorInfo) {
+      if (visitorInfo) {
         sessionData.visitorInfo = visitorInfo;
       }
       sessionStore.setSession(sessionData);
@@ -720,13 +729,23 @@ async function init(): Promise<void> {
   function handleWsMessage(data: WsMessageData): void {
     // Only process messages for our room (or broadcasts)
     if (destroyed || (data.room_name && data.room_name !== chatID)) return;
-    if (data.type === 'riley_welcome' && !leadCapture && config.getRileyTicket && typeof data.text === 'string') {
+    if (data.type === 'riley_welcome' && !leadCapture && !aiPaused && config.getRileyTicket && typeof data.text === 'string') {
       // Lead forms use the hub's request_greeting flow instead.
       welcomeMessage = data.text;
       saveMessage(welcomeMessage, 'bot', 'welcomeMessage');
       return loadMessages(true);
     }
     if (data.type === 'show_booking' && config.getRileyTicket) return booking.show(data);
+
+    // The team still receives the message. Keep this room and visitor connected for the team.
+    if (data.type === 'ai_paused' || data.message_type === 'ai_paused') {
+      if (!chatID || data.room_name !== chatID || isHandoverActive) return;
+      aiPaused = true;
+      clearPendingBotTyping();
+      showHandoffStatus(true);
+      syncCallBtn();
+      return;
+    }
 
     // Error message
     if (data.message_type === 'error_message') {
@@ -791,22 +810,13 @@ async function init(): Promise<void> {
 
     // AI/bot messages
     if ((senderType === 'ai' || senderType === 'bot') && !isHandoverActive) {
-      const msgs = sessionStore.getMessages();
-      let lastMessage = msgs[msgs.length - 1] || null;
-
-      // Remove typing indicator from storage AND DOM
-      if (lastMessage && lastMessage.text === '' && (lastMessage.sender === 'bot' || lastMessage.sender === 'ai')) {
-        msgs.pop();
-        sessionStore.setMessages(msgs);
-        // Remove the typing indicator DOM element (last msg-group before quick questions)
-        const groups = messagesEl.querySelectorAll('.mcx-msg-group');
-        if (groups.length > 0) {
-          const lastGroup = groups[groups.length - 1];
-          lastGroup.remove();
-          renderedCount = Math.max(0, renderedCount - 1);
-        }
-        lastMessage = msgs[msgs.length - 1] || null;
+      if (aiPaused) {
+        aiPaused = false;
+        hideHandoffStatus();
+        syncCallBtn();
       }
+      const msgs = removeTypingBubble();
+      const lastMessage = msgs[msgs.length - 1];
 
       const content = data.content || data.message || '';
 
@@ -927,7 +937,7 @@ async function init(): Promise<void> {
     notifyMessageSent();
 
     // Typing indicator (only when no handover)
-    if (!isHandoverActive) {
+    if (!isHandoverActive && !aiPaused) {
       saveMessage('', 'bot');
       setBotResponding(true);
     }
@@ -1019,7 +1029,7 @@ async function init(): Promise<void> {
     // Welcome message only renders when leadCapture is off — when the form
     // is on, the lead-capture flow takes the place of the greeting and
     // pushing both produces a confusing double-greeting after refresh.
-    if (welcomeMessage && !leadCapture) saveMessage(welcomeMessage, 'bot', 'welcomeMessage');
+    if (welcomeMessage && !leadCapture && !aiPaused) saveMessage(welcomeMessage, 'bot', 'welcomeMessage');
     loadMessages(true);
   }
 
@@ -1104,6 +1114,9 @@ async function init(): Promise<void> {
     }
 
     sessionStore.clearAll();
+    // The next room gets its own admission decision on the first message.
+    aiPaused = false;
+    hideHandoffStatus();
     isHandoverActive = false;
     currentRepPhotoUrl = null;
     isFormShowing = false;
@@ -1224,7 +1237,7 @@ async function init(): Promise<void> {
       const enableWhenReady = (): void => {
         if (destroyed) return;
         if (ws.readyState === WebSocket.OPEN) {
-          if (welcomeMessage) {
+          if (welcomeMessage && !aiPaused) {
             ws.send({
               message_type: 'request_greeting',
               greeting_text: welcomeMessage,
@@ -1255,7 +1268,7 @@ async function init(): Promise<void> {
         }
       };
       setTimeout(enableWhenReady, 500);
-    });
+    }, aiPaused);
 
     // Hide all widget content, show form
     messagesEl.style.display = 'none';
@@ -1286,30 +1299,27 @@ async function init(): Promise<void> {
 
   // --- Initial load ---
   function maybeShowLeadCapture(): void {
-    if (!leadCapture) {
+    // A paused visitor can have submitted a lead even on an anonymous site.
+    // Retain the room owner when pricing resumes. A welcome alone has no server room.
+    const session = sessionStore.getSession();
+    if (session?.visitorInfo && (sessionStore.hasServerSyncedMessages() || sessionStore.getLeads().length)) {
+      window.__simpleChatEmbedLeadCaptured = true;
+      visitorInfo = session.visitorInfo;
+      isHandoverActive = !!session.handoverOccurred;
+      setupChatInput();
+      loadMessages();
+      setTimeout(forceScrollToBottom, 200);
+      connectWebSocket();
+      return;
+    }
+    if (!leadCapture && !aiPaused) {
       window.__simpleChatEmbedLeadCaptured = true;
       setupChatInput();
-
       void startAnonymousChat();
       return;
     }
 
-    // Existing session? Skip form
-    if (sessionStore.hasExistingSession()) {
-      window.__simpleChatEmbedLeadCaptured = true;
-      const session = sessionStore.getSession();
-      if (session) {
-        visitorInfo = session.visitorInfo || null;
-        if (session.handoverOccurred) isHandoverActive = true;
-      }
-      setupChatInput();
-      loadMessages();
-      setTimeout(() => forceScrollToBottom(), 200);
-      connectWebSocket();
-      return;
-    }
-
-    if (!window.__simpleChatEmbedLeadCaptured) {
+    if (aiPaused || !window.__simpleChatEmbedLeadCaptured) {
       inputBar.container.style.display = 'none';
       showLeadForm();
     } else {
@@ -1320,7 +1330,7 @@ async function init(): Promise<void> {
 
   function checkAndAutoConnect(): void {
     const session = sessionStore.getSession();
-    if (session?.chatID && session?.visitorInfo) {
+    if (!isFormShowing && session?.chatID && session.visitorInfo) {
       visitorInfo = session.visitorInfo;
       if (!ws.connected) connectWebSocket();
     }
@@ -1333,6 +1343,10 @@ async function init(): Promise<void> {
   }
 
   maybeShowLeadCapture();
+  if (aiPaused && !isHandoverActive) {
+    clearPendingBotTyping();
+    showHandoffStatus(true);
+  }
   // Focus only while nothing on the page holds it: init can take seconds, and the visitor may be typing elsewhere.
   if (
     config.mode === 'inline' &&
