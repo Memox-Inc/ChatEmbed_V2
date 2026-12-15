@@ -23,6 +23,7 @@ const TOKEN_REJECTED_CODE = 4404;
 export interface CallLauncherOptions {
   embedId: string;
   apiBase: string;
+  getRileyTicket?: import('../connection/riley-ticket').TicketProvider;
   businessName: string;
   /** The chat script's own URL (see index.ts); null if it could not be found. */
   scriptSrc: string | null;
@@ -175,8 +176,8 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
   }
 
   async function run(id: number, attempt: number): Promise<void> {
-    // Both start inside the tap's task; init is ALWAYS fresh (a call token is single-use).
-    const initP = fetchVoiceInit(o.embedId, o.apiBase);
+    // Module load starts on tap. Fresh init waits up to 2s for optional builder proof.
+    const initP = fetchVoiceInit(o.embedId, o.apiBase, o.getRileyTicket);
     const modP: Promise<VoiceModule> = o.scriptSrc
       ? loadVoiceModule(o.scriptSrc)
       : Promise.reject(new Error('chat script url unknown'));
@@ -197,6 +198,7 @@ export function createCallLauncher(o: CallLauncherOptions): CallLauncher {
         container: host as HTMLElement,
         audioContext: audioCtx ?? undefined,
         init,
+        booking: !!o.getRileyTicket,
         businessName: o.businessName,
         onClose: () => close(true),
         onRetry: () => {

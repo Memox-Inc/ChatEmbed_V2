@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   loadVoiceModule: vi.fn(),
   postEmbedEvent: vi.fn(),
   wsClose: vi.fn(),
+  chats: [] as { receive(data: unknown): void; send: ReturnType<typeof vi.fn> }[],
   startCall: vi.fn(),
   handleEnd: vi.fn(),
   resume: vi.fn(),
@@ -40,13 +41,17 @@ vi.mock('./connection/api-client', () => ({
   createVisitor: vi.fn().mockResolvedValue({ id: 'v_test', name: 'Test' }),
 }));
 vi.mock('./connection/websocket-manager', () => ({
-  WebSocketManager: vi.fn().mockImplementation(() => ({
-    connected: false,
-    readyState: 1,
-    connect: vi.fn(),
-    send: vi.fn(),
-    close: m.wsClose,
-  })),
+  WebSocketManager: vi.fn().mockImplementation((_config, receive) => {
+    const send = vi.fn();
+    m.chats.push({ receive, send });
+    return {
+      connected: false,
+      readyState: 1,
+      connect: vi.fn(),
+      send,
+      close: m.wsClose,
+    };
+  }),
 }));
 vi.mock('./connection/embed-config-listener', () => ({
   startEmbedConfigListener: vi.fn().mockReturnValue({ stop: vi.fn() }),
@@ -76,16 +81,18 @@ let root: ShadowRoot;
 const callBtn = () => root.querySelector<HTMLButtonElement>('.mcx-header-actions button[aria-label]');
 const messages = () => root.querySelector<HTMLElement>('.mcx-messages')!;
 
-async function boot(opts: { voiceInit?: unknown; voice?: 'auto' | 'off' } = {}) {
+async function boot(opts: { getRileyTicket?: () => Promise<string>; voiceInit?: unknown; voice?: 'auto' | 'off' } = {}) {
   vi.resetModules();
   m.fetchInitConfig.mockResolvedValue({
     title: 'Acme',
+    welcomeMessage: 'Cold welcome',
     ...(opts.voiceInit !== undefined ? { voiceInit: opts.voiceInit } : {}),
   });
   (window as any).MemoxChatConfig = {
     embedId: 'emb_test',
     apiBase: 'https://hub.test',
     leadCapture: false,
+    getRileyTicket: opts.getRileyTicket,
     ...(opts.voice ? { voice: opts.voice } : {}),
   };
   await import('./index');
@@ -104,6 +111,7 @@ beforeEach(() => {
   Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
   Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn() }, configurable: true });
   m.ctxs = [];
+  m.chats = [];
   m.audioCtor.mockImplementation(function (this: any, opts?: unknown) {
     this.opts = opts;
     this.state = 'running';
@@ -164,6 +172,13 @@ describe('call button gate', () => {
 });
 
 describe('tap', () => {
+  it('forwards the host ticket provider for each call', async () => {
+    const getRileyTicket = async () => 'private-ticket';
+    await boot({ voiceInit: PAGE_INIT, getRileyTicket });
+    callBtn()!.click();
+    expect(m.fetchVoiceInit).toHaveBeenCalledWith('emb_test', 'https://hub.test', getRileyTicket);
+  });
+
   it('gesture rule: unlocks audio, shows the connecting shell and fires both loads before any await', async () => {
     await boot({ voiceInit: PAGE_INIT });
     callBtn()!.click(); // no await after this line
@@ -180,7 +195,7 @@ describe('tap', () => {
     await boot({ voiceInit: PAGE_INIT });
     callBtn()!.click();
     await flush();
-    expect(m.fetchVoiceInit).toHaveBeenCalledWith('emb_test', 'https://hub.test');
+    expect(m.fetchVoiceInit).toHaveBeenCalledWith('emb_test', 'https://hub.test', undefined);
     expect(m.startCall.mock.calls[0][0].init.wsUrl).toBe('wss://hub/fresh-1');
     expect(m.startCall.mock.calls[0][0].businessName).toBe('Acme');
     m.startCall.mock.calls[0][0].onClose();
@@ -554,4 +569,54 @@ describe('MemoxChatWidget.startCall and message-sent (MMX-1824)', () => {
     expect(fired).toHaveBeenCalledTimes(1);
     window.removeEventListener('memox-chat:message-sent', fired);
   });
+});
+
+describe('chat booking relay', () => {
+  const request = { type: 'show_booking', request_id: 'a', name: 'Demo', email: 'a@example.test', booking_token: 'secret' };
+  const status = { type: 'booking_status', request_id: 'a', status: 'loaded' };
+  const reply = (detail: unknown) => window.dispatchEvent(new CustomEvent('memox-chat:booking-status', { detail }));
+
+  it('isolates two widgets, strips unrelated fields and detaches on destroy', async () => {
+    await boot({ getRileyTicket: async () => '' });
+    const first = window.MemoxChatWidget!;
+    await boot({ getRileyTicket: async () => '' });
+    const [a, b] = m.chats;
+    const shown = vi.fn();
+    window.addEventListener('memox-chat:show-booking', shown, { once: true });
+    a.receive({ ...request, extra: 'ignored' });
+    b.receive({ ...request, request_id: 'b' });
+    reply({ ...status, booking_token: 'ignored', text: 'ignored' });
+    first.destroy();
+    reply({ ...status, status: 'failed' });
+    expect(shown.mock.calls[0]?.[0].detail).toEqual(request);
+    expect(a.send.mock.calls).toEqual([[status]]);
+    expect(b.send).not.toHaveBeenCalled();
+    expect(JSON.stringify(localStorage)).not.toContain('secret');
+    expect(JSON.stringify(m.capture.mock.calls)).not.toContain('secret');
+  });
+
+  it('keeps booking data off pages without opt-in', async () => {
+    await boot();
+    const shown = vi.fn();
+    window.addEventListener('memox-chat:show-booking', shown);
+    m.chats[0].receive(request);
+    window.removeEventListener('memox-chat:show-booking', shown);
+    expect(shown).not.toHaveBeenCalled();
+  });
+
+  it('does not synthesize a status when the host ignores the request', async () => {
+    await boot();
+    m.chats[0].receive(request);
+    expect(m.chats[0].send).not.toHaveBeenCalled();
+  });
+});
+
+it('replaces the cold welcome only on hub verification, keeping a single bubble', async () => {
+  await boot({ getRileyTicket: async () => 'proof' });
+  expect(messages().textContent).toContain('Cold welcome');
+  m.chats[0].receive({ type: 'riley_welcome', text: 'Welcome back from the hub' });
+  m.chats[0].receive({ type: 'riley_welcome', text: 'Welcome back from the hub' });
+  expect(messages().textContent).not.toContain('Cold welcome');
+  expect(messages().textContent?.match(/Welcome back/g)).toHaveLength(1);
+  expect(messages().textContent).toContain('Welcome back from the hub');
 });

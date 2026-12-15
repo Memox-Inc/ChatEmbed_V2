@@ -327,3 +327,17 @@ describe('fetchVoiceInit', () => {
     expect(await fetchVoiceInit('emb_1', 'https://hub.test')).toBeNull();
   });
 });
+
+it('includes a fresh ticket only in the voice init POST and fails open without proof', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: false });
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    await fetchVoiceInit('embed', 'https://hub.test', async () => 'private-ticket');
+    await fetchVoiceInit('embed', 'https://hub.test', async () => { throw Error(); });
+    expect(fetchMock.mock.calls[0][0]).toBe('https://hub.test/api/v1/embed/init/');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).riley_ticket).toBe('private-ticket');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty('riley_ticket');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

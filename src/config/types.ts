@@ -432,6 +432,8 @@ export interface ChatEmbedConfig {
    * enabled it for this embed; ``'off'`` hides it on this page.
    */
   voice?: 'auto' | 'off';
+  /** Host callback for fresh, single-use builder proof. */
+  getRileyTicket?: import('../connection/riley-ticket').TicketProvider;
   /** Runtime: the ``voice`` block of /embed/init, parsed. Not a customer option. */
   voiceInit?: import('../voice/types').VoiceInit | null;
 }

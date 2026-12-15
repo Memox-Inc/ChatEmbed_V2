@@ -36,6 +36,7 @@ export function startCall(opts: StartCallOptions): CallHandle {
   });
 
   session = createCallSession({
+    booking: opts.booking,
     init: opts.init,
     deps: defaultSessionDeps(opts.audioContext),
     onState: (s, reason, code) => screen.setState(s, reason, code),

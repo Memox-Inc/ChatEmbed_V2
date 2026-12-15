@@ -35,7 +35,7 @@ class FakeSocket {
 
 const INIT: VoiceInit = { wsUrl: 'wss://hub.test/ws/voice/web-call/?session_token=t', maxCallSeconds: 180, widget: true, recorded: false };
 
-function setup(opts: { micError?: unknown; blockedInApp?: boolean; holdMic?: boolean } = {}) {
+function setup(opts: { booking?: boolean; micError?: unknown; blockedInApp?: boolean; holdMic?: boolean } = {}) {
   const sockets: FakeSocket[] = [];
   let onFrame: ((pcm: ArrayBuffer) => void) | null = null;
   let onLost: (() => void) | null = null;
@@ -68,6 +68,7 @@ function setup(opts: { micError?: unknown; blockedInApp?: boolean; holdMic?: boo
   const lines: Array<{ speaker: string; text: string }> = [];
   const ticks: number[] = [];
   const session = createCallSession({
+    booking: opts.booking,
     init: INIT,
     deps,
     onState: (s, r, c) => {
@@ -425,4 +426,38 @@ describe('createCallSession', () => {
     expect(last(t.ticks)).toBe(0);
     expect(Math.min(...t.ticks)).toBe(0);
   });
+});
+
+it('relays only the active booking, including a synchronous host reply, and stops on hangup', async () => {
+  const t = setup({ booking: true });
+  await live(t);
+  const socket = t.sockets[0];
+  const request = { type: 'show_booking', request_id: 'one', name: 'Demo', email: 'a@example.test', booking_token: 'secret' };
+  const loaded = { type: 'booking_status', request_id: 'one', status: 'loaded' };
+  const booked = { ...loaded, status: 'booked', uid: 'u', start_iso: '2026-12-15T14:00:00Z', time_zone: 'UTC' };
+  const reply = (detail: unknown) => window.dispatchEvent(new CustomEvent('memox-chat:booking-status', { detail }));
+  const shown = vi.fn(() => reply(loaded));
+  window.addEventListener('memox-chat:show-booking', shown, { once: true });
+  socket.message(request);
+  socket.message({ ...request, request_id: 'two' });
+  reply(booked);
+  reply({ ...booked, request_id: 'two', status: 'invalid' });
+  reply({ ...booked, request_id: 'two', text: 'ignored' });
+  socket.message({ ...request, request_id: 'three' });
+  t.session.end();
+  reply({ ...loaded, request_id: 'three' });
+  expect(shown).toHaveBeenCalledOnce();
+  expect(socket.sent).toEqual([loaded, { ...booked, request_id: 'two' }, { type: 'end' }]);
+  expect(t.lines).toEqual([]);
+});
+
+it('does not relay voice booking data without host opt-in', async () => {
+  const t = setup();
+  await live(t);
+  const shown = vi.fn();
+  window.addEventListener('memox-chat:show-booking', shown);
+  t.sockets[0].message({ type: 'show_booking', request_id: 'a', name: 'Demo', email: 'a@example.test', booking_token: 'secret' });
+  window.removeEventListener('memox-chat:show-booking', shown);
+  t.session.end();
+  expect(shown).not.toHaveBeenCalled();
 });

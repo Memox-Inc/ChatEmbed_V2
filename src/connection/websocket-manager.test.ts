@@ -69,3 +69,64 @@ describe('WebSocketManager — visitor_info is percent-encoded (MMX-239)', () =>
     expect(readVisitorInfo(urls[0])).toEqual({ id: 1, name: 'Jane Doe' });
   });
 });
+
+describe('Riley chat ticket', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  function open(getRileyTicket: () => Promise<string | null>) {
+    const send = vi.fn();
+    class Socket {
+      static OPEN = 1;
+      static CONNECTING = 0;
+      readyState = 1;
+      send = send;
+      onopen?: () => Promise<void>;
+      close() {}
+      constructor(public url: string) { socket = this; }
+    }
+    let socket!: Socket;
+    vi.stubGlobal('WebSocket', Socket);
+    const manager = new WebSocketManager({ ...CONFIG, getRileyTicket }, vi.fn());
+    manager.connect({ id: 1, name: 'Demo' }, 'chat-1');
+    const opened = socket.onopen!();
+    return { manager, socket, send, opened };
+  }
+
+  it('sends proof before accepting messages, never in a URL', async () => {
+    const { manager, socket, send, opened } = open(async () => 'private-ticket');
+    expect(manager.readyState).toBe(WebSocket.CONNECTING);
+    manager.send({ message: 'early' });
+    expect(send).not.toHaveBeenCalled();
+    await opened;
+    expect(socket.url).not.toContain('private-ticket');
+    expect(send.mock.calls.map(([s]) => JSON.parse(s))).toEqual([{ type: 'riley_start', riley_ticket: 'private-ticket' }]);
+    expect(manager.connected).toBe(true);
+    manager.close();
+  });
+
+  it('falls back after two seconds when the host stalls', async () => {
+    vi.useFakeTimers();
+    const cold = open(() => new Promise(() => {}));
+    await vi.advanceTimersByTimeAsync(2000);
+    await cold.opened;
+    expect(cold.manager.connected).toBe(true);
+    expect(cold.send).not.toHaveBeenCalled();
+    cold.manager.close();
+  });
+
+  it('uses cold chat on failure and ignores delayed tickets after teardown', async () => {
+    const cold = open(async () => { throw Error(); });
+    await cold.opened;
+    expect(cold.manager.connected).toBe(true);
+    expect(cold.send).not.toHaveBeenCalled();
+    cold.manager.close();
+    const stale = open(async () => 'stale');
+    stale.manager.close();
+    await stale.opened;
+    expect(stale.send).not.toHaveBeenCalled();
+    expect(stale.manager.connected).toBe(false);
+  });
+});
