@@ -1114,6 +1114,9 @@ async function init(): Promise<void> {
     }
 
     sessionStore.clearAll();
+    // The next room gets its own admission decision on the first message.
+    aiPaused = false;
+    hideHandoffStatus();
     isHandoverActive = false;
     currentRepPhotoUrl = null;
     isFormShowing = false;
@@ -1127,8 +1130,7 @@ async function init(): Promise<void> {
     messagesEl.innerHTML = '';
     renderedCount = 0;
 
-    if (aiPaused) showHandoffStatus(true);
-    if (!leadCapture && !aiPaused) {
+    if (!leadCapture) {
       window.__simpleChatEmbedLeadCaptured = true;
       setupChatInput();
       await startAnonymousChat(true);

@@ -39,7 +39,7 @@ vi.mock('./connection/websocket-manager', () => ({
         ws.connected = true;
       }),
       send: wsSend,
-      close: vi.fn(),
+      close: vi.fn(() => { ws.connected = false; }),
     };
     return ws;
   }),
@@ -143,6 +143,7 @@ describe('a rep reply starts the handover (MMX-1893)', () => {
     visitorSends(root, 'Still there?');
     const pause = { type: 'ai_paused', reason: 'cap', room_name: ROOM };
     capturedOnMessage!({ ...pause, room_name: 'other' });
+    capturedOnMessage!({ type: 'ai_paused', reason: 'cap' });
     expect(root.querySelector('textarea')!.disabled).toBe(true);
     capturedOnMessage!(pause);
     capturedOnMessage!(pause);
@@ -155,6 +156,29 @@ describe('a rep reply starts the handover (MMX-1893)', () => {
     capturedOnMessage!(repFrame('Happy to help'));
     expect(root.querySelector('.mcx-handoff-status')).toBeNull();
     expect(stored().slice(-1)[0]?.text).toBe('Happy to help');
+  });
+
+  it('retries anonymous visitor creation instead of restoring an offline placeholder', async () => {
+    localStorage.setItem('simple-chat-session', JSON.stringify({
+      chatID: ROOM, visitorInfo: { id: 'offline_123', name: 'Anonymous' },
+    }));
+    await boot(false);
+    expect(JSON.parse(localStorage.getItem('simple-chat-session')!).visitorInfo.id).toBe('v_test');
+  });
+
+  it('does not carry a pause over to a fresh room', async () => {
+    const root = await boot(false);
+    capturedOnMessage!({ type: 'ai_paused', room_name: ROOM });
+    expect(root.querySelector('.mcx-handoff-status')).toBeTruthy();
+    Array.from(root.querySelectorAll('button')).find(btn => btn.title === 'Clear session & restart')!.click();
+    await flush();
+    expect(root.querySelector('.mcx-handoff-status')).toBeNull();
+    expect(root.querySelector('.mcx-lead-conv')).toBeNull();
+    const room = JSON.parse(localStorage.getItem('simple-chat-session')!).chatID;
+    expect(room).toBeTruthy();
+    expect(room).not.toBe(ROOM);
+    capturedOnMessage!({ type: 'ai_paused', room_name: room });
+    expect(root.querySelector('.mcx-handoff-status')).toBeTruthy();
   });
 
   it('keeps the submitted visitor when the site returns to anonymous mode', async () => {

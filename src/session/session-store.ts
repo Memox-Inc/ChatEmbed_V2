@@ -53,14 +53,6 @@ export class SessionStore {
     return last;
   }
 
-  updateLastMessage(updater: (msg: StoredMessage) => StoredMessage): void {
-    const msgs = this.getMessages();
-    if (msgs.length > 0) {
-      msgs[msgs.length - 1] = updater(msgs[msgs.length - 1]);
-      this.setMessages(msgs);
-    }
-  }
-
   getLastMessage(): StoredMessage | null {
     const msgs = this.getMessages();
     return msgs.length > 0 ? msgs[msgs.length - 1] : null;
@@ -69,8 +61,9 @@ export class SessionStore {
   // --- Session ---
   getSession(): { chatID?: string; visitorInfo?: VisitorInfo; timestamp?: string; handoverOccurred?: boolean } | null {
     try {
-      const raw = localStorage.getItem(this.KEYS.session);
-      return raw ? JSON.parse(raw) : null;
+      const session = JSON.parse(localStorage.getItem(this.KEYS.session) || 'null');
+      // A failed visitor lookup only produced a local placeholder. Retry on reload.
+      return String(session?.visitorInfo?.id).startsWith('offline_') ? null : session;
     } catch {
       return null;
     }
