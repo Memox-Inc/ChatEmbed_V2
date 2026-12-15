@@ -72,15 +72,15 @@ export class StreamingRenderer {
     }
   }
 
-  reset(): void {
+  reset(complete = false): void {
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    this.rafId = null;
+    // Completion can arrive before the last scheduled paint. A discarded stream must not paint.
+    if (complete) this.flush();
     this.activeEl = null;
     this.text = '';
     this.dirty = false;
     this.lastChunkContent = '';
     this.lastChunkTime = 0;
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
   }
 }

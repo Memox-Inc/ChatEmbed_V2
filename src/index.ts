@@ -823,14 +823,13 @@ async function init(): Promise<void> {
       // Deduplicate
       if (streamingRenderer.isDuplicateChunk(content)) return;
 
-      // Completion signal — just mark as done, no re-render needed
+      // Finish any queued render before releasing the streaming bubble.
       if (data.is_complete === true && content === '') {
         if (lastMessage?.isStreaming) {
           lastMessage.isStreaming = false;
           msgs[msgs.length - 1] = lastMessage;
           sessionStore.setMessages(msgs);
-          streamingRenderer.reset();
-          // No loadMessages() — the streamed text is already in the DOM
+          streamingRenderer.reset(true);
         }
         setBotResponding(false);
         return;

@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { createMessageBubble } from './message-bubble';
+import { StreamingRenderer } from './streaming-renderer';
 import type { ChatEmbedConfig, StoredMessage } from '../../config/types';
 
 const config: ChatEmbedConfig = {
@@ -83,4 +84,26 @@ it('displays the sales representative name as plain text', () => {
   const label = container.querySelector('.mcx-rep-name')!;
   expect(label.textContent).toBe('~ ' + senderName);
   expect(label.childElementCount).toBe(0);
+});
+
+describe('streamed bubble final paint (MMX-1905)', () => {
+  it('discards queued text without painting it onto the previous bubble', async () => {
+    const bubble = document.createElement('div');
+    const stream = new StreamingRenderer(document.createElement('div'));
+    stream.setActiveElement(bubble);
+    stream.appendText('discard me');
+    stream.reset();
+    expect(bubble.innerHTML).toBe('');
+    await new Promise(requestAnimationFrame);
+    expect(bubble.innerHTML).toBe('');
+  });
+
+  it('renders pending Markdown immediately on completion', () => {
+    const bubble = document.createElement('div');
+    const stream = new StreamingRenderer(document.createElement('div'));
+    stream.setActiveElement(bubble);
+    stream.appendText('**complete**');
+    stream.reset(true);
+    expect(bubble.querySelector('strong')?.textContent).toBe('complete');
+  });
 });
