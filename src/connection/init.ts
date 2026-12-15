@@ -157,6 +157,7 @@ export async function fetchInitConfig(
     }
     // The voice block is only kept when the hub sent one, so other callers see no new key.
     const voiceInit = parseVoiceInit(data);
+    if (data.ai_paused || data.ai_paused_reason) runtime.aiPaused = true;
     if (voiceInit) runtime.voiceInit = voiceInit;
     return { ...runtime, ...normalizeServerConfig(data.config || {}) };
   } catch (e) {

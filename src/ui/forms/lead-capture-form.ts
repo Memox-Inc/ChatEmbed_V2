@@ -86,9 +86,12 @@ function resolveConfig(config: ChatEmbedConfig): LeadCaptureConfig {
 export function createLeadCaptureForm(
   config: ChatEmbedConfig,
   onComplete: (lead: LeadData | null) => void,
+  paused = false,
 ): HTMLDivElement {
   const cfg = resolveConfig(config);
   const fields = cfg.fields.filter(f => f.enabled);
+  // A disabled form can have no fields. Ask only for a way to reply.
+  if (paused && !fields.length) fields.push(defaultV2Config().fields.find(f => f.key === 'email')!);
   if (cfg.variant === 'single_step') {
     return createSingleStepLeadForm(config, fields, onComplete);
   }

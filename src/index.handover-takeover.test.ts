@@ -77,10 +77,10 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
-async function boot(): Promise<ShadowRoot> {
+async function boot(leadCapture = true): Promise<ShadowRoot> {
   window.MemoxChatConfig = {
     embedId: 'emb_handover_takeover_test',
-    leadCapture: true,
+    leadCapture,
   } as unknown as typeof window.MemoxChatConfig;
   await import('./index');
   await flush();
@@ -136,6 +136,45 @@ describe('a rep reply starts the handover (MMX-1893)', () => {
   afterEach(() => {
     document.querySelectorAll('#memox-chat-embed-host').forEach((el) => el.remove());
     localStorage.clear();
+  });
+
+  it('a pause unlocks only its room, preserves the message and allows human replies', async () => {
+    const root = await boot();
+    visitorSends(root, 'Still there?');
+    const pause = { type: 'ai_paused', reason: 'cap', room_name: ROOM };
+    capturedOnMessage!({ ...pause, room_name: 'other' });
+    expect(root.querySelector('textarea')!.disabled).toBe(true);
+    capturedOnMessage!(pause);
+    capturedOnMessage!(pause);
+    expect(root.querySelector('textarea')!.disabled).toBe(false);
+    expect(stored().slice(-1)[0]?.text).toBe('Still there?');
+    expect(root.querySelectorAll('.mcx-handoff-status')).toHaveLength(1);
+    expect(root.textContent).toContain('Our team will reply shortly');
+    visitorSends(root, 'Follow up');
+    expect(root.querySelector('textarea')!.disabled).toBe(false);
+    capturedOnMessage!(repFrame('Happy to help'));
+    expect(root.querySelector('.mcx-handoff-status')).toBeNull();
+    expect(stored().slice(-1)[0]?.text).toBe('Happy to help');
+  });
+
+  it('a resumed AI reply clears the pause and restores normal typing', async () => {
+    const root = await boot();
+    capturedOnMessage!({ message_type: 'ai_paused', room_name: ROOM });
+    capturedOnMessage!(botFrame('Welcome back'));
+    expect(root.querySelector('.mcx-handoff-status')).toBeNull();
+    visitorSends(root, 'Another question');
+    expect(root.querySelector('textarea')!.disabled).toBe(true);
+  });
+
+  it('paused init offers a new visitor the lead form even with capture off', async () => {
+    localStorage.clear();
+    window.__simpleChatEmbedLeadCaptured = false;
+    vi.mocked((await import('./connection/init')).fetchInitConfig).mockResolvedValueOnce({
+      aiPaused: true, leadCaptureConfig: { enabled: false, fields: [], variant: 'single_step' },
+    });
+    const root = await boot(false);
+    expect(root.querySelector('.mcx-lead-conv input[type=email]')).toBeTruthy();
+    expect(root.textContent).toContain('Our team will reply shortly');
   });
 
   it('rep message first: one join notice before it, no typing bubble, input stays usable', async () => {
