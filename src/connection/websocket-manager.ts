@@ -53,7 +53,7 @@ export class WebSocketManager {
     this.lastChatID = chatID;
     this.intentionallyClosed = false;
 
-    const browserMetadata = collectBrowserMetadata();
+    const browserMetadata = collectBrowserMetadata(this.config.privatePreview);
     const socketUrl = this.config.socketUrl + '/ws/app/';
     const agentParam = this.config.agent_id ? `&agent_id=${this.config.agent_id}` : '';
     // MMX-1373: `room_name` lets the server tell a *reloading* visitor that they
