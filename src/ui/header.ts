@@ -1,4 +1,5 @@
 import type { ChatEmbedConfig } from '../config/types';
+import { el } from '../utils/dom';
 
 export interface HeaderRefs {
   header: HTMLDivElement;
@@ -21,18 +22,18 @@ export function createHeader(
   const theme = config.theme || {};
   const hs = theme.headerStyle || {};
 
-  const header = document.createElement('div');
+  const header = el('div');
   header.className = 'mcx-header';
 
   // Title area
-  const titleWrap = document.createElement('div');
+  const titleWrap = el('div');
   titleWrap.className = 'mcx-header-title-wrap';
 
   // Logo
   const logoStyle = hs.logoStyle || {};
   const logoUrl = logoStyle.logoUrl || hs.logoUrl || '';
   if (logoUrl) {
-    const logo = document.createElement('img');
+    const logo = el('img');
     logo.src = logoUrl;
     logo.alt = 'Logo';
     logo.className = 'mcx-header-logo';
@@ -42,19 +43,19 @@ export function createHeader(
     titleWrap.appendChild(logo);
   } else {
     // Default chat icon as logo placeholder
-    const logoDiv = document.createElement('div');
+    const logoDiv = el('div');
     logoDiv.className = 'mcx-header-logo-default';
     logoDiv.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`;
     titleWrap.appendChild(logoDiv);
   }
 
-  const titleInfo = document.createElement('div');
-  const title = document.createElement('div');
+  const titleInfo = el('div');
+  const title = el('div');
   title.className = 'mcx-header-title';
   title.textContent = config.title || 'Chat';
   titleInfo.appendChild(title);
 
-  const subtitle = document.createElement('div');
+  const subtitle = el('div');
   subtitle.className = 'mcx-header-subtitle';
   subtitle.innerHTML = `<span class="mcx-status-dot"></span><span>Online</span>`;
   titleInfo.appendChild(subtitle);
@@ -63,7 +64,7 @@ export function createHeader(
   header.appendChild(titleWrap);
 
   // Action buttons
-  const actions = document.createElement('div');
+  const actions = el('div');
   actions.className = 'mcx-header-actions';
 
   const refreshBtn = createHeaderBtn(
@@ -121,7 +122,7 @@ export function createHeader(
 }
 
 function createHeaderBtn(svgHtml: string, title: string): HTMLButtonElement {
-  const btn = document.createElement('button');
+  const btn = el('button');
   btn.className = 'mcx-header-btn';
   btn.title = title;
   btn.innerHTML = svgHtml;
