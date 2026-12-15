@@ -153,7 +153,7 @@ export function createMessageBubble(
       else if (msg.senderName.name) senderName = msg.senderName.name;
     }
     contentWrapper.innerHTML =
-      `<div class="mcx-rep-name">~ ${senderName}</div>${messageText}`;
+      `<div class="mcx-rep-name">~ ${escapeHtml(senderName)}</div>${messageText}`;
     msgDiv.appendChild(contentWrapper);
   } else {
     contentWrapper = el('div');

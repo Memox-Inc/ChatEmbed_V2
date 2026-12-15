@@ -76,3 +76,11 @@ describe('sales-rep avatar rendering (MMX-551)', () => {
     expect(avatar.querySelector('img')).toBeNull();
   });
 });
+
+it('displays the sales representative name as plain text', () => {
+  const senderName = 'Sam & Jo <support>';
+  const { container } = createMessageBubble(makeMessage({ senderName }), config, false);
+  const label = container.querySelector('.mcx-rep-name')!;
+  expect(label.textContent).toBe('~ ' + senderName);
+  expect(label.childElementCount).toBe(0);
+});
