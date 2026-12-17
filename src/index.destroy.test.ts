@@ -152,7 +152,9 @@ it('holds the first text until the actual chat socket has sent the ticket', asyn
     vi.stubGlobal('WebSocket', Socket);
     const actual = await vi.importActual<typeof import('./connection/websocket-manager')>('./connection/websocket-manager');
     const mock = await import('./connection/websocket-manager');
-    vi.mocked(mock.WebSocketManager).mockImplementationOnce((...args) => new actual.WebSocketManager(...args));
+    vi.mocked(mock.WebSocketManager).mockImplementationOnce(function (...args) {
+      return new actual.WebSocketManager(...args);
+    });
     window.MemoxChatConfig = {
       ...previous,
       getRileyTicket: () => new Promise<string>((r) => { resolve = r; }),
