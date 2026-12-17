@@ -28,7 +28,7 @@ type Frame = Record<string, unknown>;
 let capturedOnMessage: ((data: Frame) => void) | null = null;
 const wsSend = vi.fn();
 vi.mock('./connection/websocket-manager', () => ({
-  WebSocketManager: vi.fn().mockImplementation((_config: unknown, onMessage: (data: Frame) => void) => {
+  WebSocketManager: vi.fn().mockImplementation(function (_config: unknown, onMessage: (data: Frame) => void) {
     capturedOnMessage = onMessage;
     // connectWebSocket() returns early while connected is true, and that early return skips the
     // code that restores chatID from the stored session. Start disconnected; connect() flips it.

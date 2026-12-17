@@ -1,5 +1,5 @@
 // Test-only fakes for the Web Audio surface jsdom lacks. Imported by tests only.
-import { vi } from 'vitest';
+import { vi, type Mock } from 'vitest';
 import type { AudioEnv } from './audio-env';
 
 export class FakeTrack {
@@ -97,7 +97,7 @@ export interface FakeEnv extends AudioEnv {
 }
 
 export function fakeEnv(opts: { sampleRate?: number; tracks?: number } = {}): FakeEnv & {
-  createContext: ReturnType<typeof vi.fn>;
+  createContext: Mock<(...args: any[]) => any>;
   getUserMedia: ReturnType<typeof vi.fn>;
   createObjectURL: ReturnType<typeof vi.fn>;
   revokeObjectURL: ReturnType<typeof vi.fn>;

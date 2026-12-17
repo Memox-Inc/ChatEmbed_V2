@@ -41,7 +41,7 @@ vi.mock('./connection/api-client', () => ({
   createVisitor: vi.fn().mockResolvedValue({ id: 'v_test', name: 'Test' }),
 }));
 vi.mock('./connection/websocket-manager', () => ({
-  WebSocketManager: vi.fn().mockImplementation((_config, receive) => {
+  WebSocketManager: vi.fn().mockImplementation(function (_config, receive) {
     const send = vi.fn();
     m.chats.push({ receive, send });
     return {

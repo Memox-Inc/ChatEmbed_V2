@@ -18,13 +18,15 @@ vi.mock('./connection/api-client', () => ({
   createVisitor: vi.fn().mockResolvedValue({ id: 'v_test', name: 'Test' }),
 }));
 vi.mock('./connection/websocket-manager', () => ({
-  WebSocketManager: vi.fn().mockImplementation(() => ({
-    connected: false,
-    readyState: 1,
-    connect: vi.fn(),
-    send: vi.fn(),
-    close: vi.fn(),
-  })),
+  WebSocketManager: vi.fn().mockImplementation(function () {
+    return {
+      connected: false,
+      readyState: 1,
+      connect: vi.fn(),
+      send: vi.fn(),
+      close: vi.fn(),
+    };
+  }),
 }));
 vi.mock('./connection/embed-config-listener', () => ({
   startEmbedConfigListener: vi.fn().mockReturnValue({ stop: vi.fn() }),

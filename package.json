@@ -14,15 +14,21 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "dompurify": "^3.0.9",
+    "dompurify": "^3.5.1",
     "marked": "^12.0.1"
   },
   "devDependencies": {
     "@types/dompurify": "^3.0.5",
     "jsdom": "^29.1.1",
-    "terser": "^5.46.2",
+    "terser": "^5.51.4",
     "typescript": "^5.4.5",
-    "vite": "^5.2.11",
-    "vitest": "^1.6.0"
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "nanoid": "^3.3.18",
+    "postcss": "^8.5.23",
+    "source-map-js": "^1.2.2",
+    "undici": "^7.30.1"
   }
 }

@@ -32,13 +32,15 @@ vi.mock('./connection/api-client', () => ({
 }));
 
 vi.mock('./connection/websocket-manager', () => ({
-  WebSocketManager: vi.fn().mockImplementation(() => ({
-    connected: false,
-    readyState: 3,
-    connect: vi.fn(),
-    send: vi.fn(),
-    close: vi.fn(),
-  })),
+  WebSocketManager: vi.fn().mockImplementation(function () {
+    return {
+      connected: false,
+      readyState: 3,
+      connect: vi.fn(),
+      send: vi.fn(),
+      close: vi.fn(),
+    };
+  }),
 }));
 
 // Lead form is skipped — inline mode doesn't show one, but mock keeps boot path simple.

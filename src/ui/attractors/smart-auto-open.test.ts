@@ -10,7 +10,7 @@
  * Once it fires it sets the flag and unhooks listeners — no second fire
  * within the tab session.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { mountSmartAutoOpen } from './smart-auto-open';
 import type { ChatEmbedConfig } from '../../config/types';
 
@@ -51,8 +51,8 @@ function setScrollY(y: number): void {
 }
 
 describe('mountSmartAutoOpen', () => {
-  let openChat: ReturnType<typeof vi.fn>;
-  let onAutoOpen: ReturnType<typeof vi.fn>;
+  let openChat: Mock<() => void>;
+  let onAutoOpen: Mock<() => void>;
   // Track every handle from mountSmartAutoOpen so afterEach can detach
   // its scroll listener; jsdom doesn't reset window between tests in
   // the same file, so leaked listeners would fire each other's tryFire.
