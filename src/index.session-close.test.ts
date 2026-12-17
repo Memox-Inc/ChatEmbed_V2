@@ -39,7 +39,7 @@ vi.mock('./connection/api-client', () => ({
 let capturedOnMessage: ((data: Record<string, unknown>) => void) | null = null;
 vi.mock('./connection/websocket-manager', () => ({
   WebSocketManager: vi.fn().mockImplementation(
-    (_config: unknown, onMessage: (data: Record<string, unknown>) => void) => {
+    function (_config: unknown, onMessage: (data: Record<string, unknown>) => void) {
       capturedOnMessage = onMessage;
       return {
         connected: false,

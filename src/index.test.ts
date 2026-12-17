@@ -40,13 +40,15 @@ vi.mock('./connection/api-client', () => ({
 
 // 4. WebSocket manager — prevent real WebSocket connections
 vi.mock('./connection/websocket-manager', () => ({
-  WebSocketManager: vi.fn().mockImplementation(() => ({
-    connected: false,
-    readyState: 3, // CLOSED
-    connect: vi.fn(),
-    send: vi.fn(),
-    close: vi.fn(),
-  })),
+  WebSocketManager: vi.fn().mockImplementation(function () {
+    return {
+      connected: false,
+      readyState: 3, // CLOSED
+      connect: vi.fn(),
+      send: vi.fn(),
+      close: vi.fn(),
+    };
+  }),
 }));
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

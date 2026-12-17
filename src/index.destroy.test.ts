@@ -32,13 +32,15 @@ vi.mock('./connection/api-client', () => ({
 }));
 
 vi.mock('./connection/websocket-manager', () => ({
-  WebSocketManager: vi.fn().mockImplementation(() => ({
-    connected: false,
-    readyState: 1,
-    connect: wsConnect,
-    send: vi.fn(),
-    close: wsClose,
-  })),
+  WebSocketManager: vi.fn().mockImplementation(function () {
+    return {
+      connected: false,
+      readyState: 1,
+      connect: wsConnect,
+      send: vi.fn(),
+      close: wsClose,
+    };
+  }),
 }));
 
 vi.mock('./connection/embed-config-listener', () => ({
